@@ -1,0 +1,14 @@
+.blood/
+__pycache__/
+build/
+*.dylib
+*.mp3
+*.m4a
+*.wav
+*.flac
+.DS_Store
+.env
+.env.*
+*.dmg
+*.gguf
+*.onnx

@@ -1,0 +1,47 @@
+Sermon Studio
+
+Install once
+
+Use an Apple silicon Mac running macOS 15 or later. Drag Sermon Studio into Applications, then open it. This internal build has no Apple notarization. If macOS blocks it, ask the laptop administrator to review it.
+
+Choose the transcription and writing models. The app checks installed files before downloading anything. Use MacWhisper’s installed Parakeet v3 or download Parakeet (104 MB). Use a compatible installed writing model, download Qwen3.5 2B (1.28 GB) or enter notes yourself. For local Ollama models, open Ollama and choose Check again.
+
+Allow 2 GB for model setup plus space for recordings. Downloads come from GitHub and Hugging Face. You can pause and resume. Editing and writing work offline after setup.
+
+Start with a recording or use Bumpers and Artwork to add your own media. New installations have no intro, outro, cover, or publishing destination.
+
+To publish, choose Connect Castos in the app menu. Enter your numeric podcast ID, the exact public https://feeds.castos.com/ URL and your API token. The connection is stored in this Mac login’s Keychain. Anyone using that login can approve publication. Check the destination before confirming an upload. Use Disconnect Castos to remove the connection. The service date uses 10:30 a.m. in the Mac’s local time zone. Leave Castos disconnected to prepare drafts only.
+
+Recordings and media
+
+Press Command-L and paste a link to a finished public or unlisted YouTube service, then press Return. Use a recording you have permission to download. Leave 4 GB free. The app imports one service between one minute and four hours, with audio up to 1 GB. Check the suggested date. Reopening the same video returns to its draft.
+
+Choose Bumpers and artwork in the sidebar to add an intro, an outro, both or neither. Each can last up to two minutes. Set defaults for new recordings or change the checkboxes in Adjust the cut. Choose a square JPG or PNG, 1400 to 3000 pixels per side, to embed in new MP3s. Rebuild to apply changes to an existing draft. Updating the public podcast cover is separate and requires typing UPDATE COVER.
+
+Click a waveform or drag across it to listen from that point. With the waveform focused, press Left or Right to seek and Space to play or pause.
+
+Open Sermon Studio Settings with Command-comma. Choose the length, Scripture reference style and writing prompt. Save preferences with Command-S. The Verses option uses explicit verse numbers when available and otherwise lists chapters. Review citations before publishing. To apply changes to a finished draft, choose Regenerate. Confirming replaces the title and description using the saved transcript and leaves the audio alone.
+
+Press Command-K to open Quick Actions or jump to a recording. Search recordings in the sidebar. Use the right toolbar button to show or hide Files, preview audio and notes, or search the sermon transcript.
+
+After the service
+
+1. Paste a YouTube link or drop in the full recording. A filename like 2026-12-27 Service.mp3 fills in the date. Keep the window open.
+2. If asked for boundaries, listen and set the start and end, then choose Build episode.
+3. Listen to the intro transition and the end of the closing prayer. Adjust the cut if needed. Check the date, title, description and Scripture references against the recording. The local writing model can make mistakes.
+4. Save changes. Show in Finder opens the local draft folder. To hand off the finished episode, copy sermon.mp3, Episode.txt and Transcript.txt only. The service copy and timing.json contain the full service.
+5. For a public release, go online, choose Review for Castos and type PUBLISH. Check that the app confirms the public feed. If interrupted, use Check public feed. Do not submit the same recording again.
+
+Editing
+
+To check a cut, choose Adjust the cut. Find sermon suggests boundaries from the saved transcript. When zoomed in, the top strip shows the whole service. Drag along it to move through the recording. Drag across the large waveform to scrub, or drag a handle to trim. Click or drag in either 20-second close-up to fine-tune that boundary. Use Zoom in beside Start or End to see 30 seconds around that cut. After selecting a handle, use the arrow keys to nudge it by 0.1 seconds. Space plays or pauses. I and O set the start and end. Command-F searches the transcript when available. Click a timed passage to seek there. Turn off Follow playhead to read ahead.
+
+Preview start and Preview end play ten seconds inside the cut. Listen for the transition from the last song into the sermon and for the closing prayer before Communion. Rebuilding replaces the draft and notes. The app balances the voice and any bumpers, limits peaks and checks the exported MP3 before preparing notes.
+
+Shortcuts
+
+Use Command-O to open a recording, Command-S to save notes, Command-[ to return to recordings, Command-M to minimize, Command-W to close and Command-Q to quit. Escape backs out of an edit. Reset selection restores the last saved or detected cut. Stop and go back interrupts local preparation. It cannot cancel a Castos submission.
+
+You can leave Models using the sidebar without applying changes. Choose Models in the sidebar to switch models. Keep MacWhisper installed or Ollama running when using their models. If a model is missing, check again or select another option. Write notes myself keeps transcription and editing available without a writing model.
+
+Keep the drafts and receipts in Application Support. Earlier installations keep their existing library. Use Show in Finder to locate a recording.

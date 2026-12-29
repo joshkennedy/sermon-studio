@@ -1,0 +1,5 @@
+Package {
+    name: "sermon"
+    caps: []
+    ffi: Ffi { symbols: ["sermon_*"] }
+}

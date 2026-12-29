@@ -1,0 +1,30 @@
+Sermon Studio • Third-party notices
+
+Speech recognition uses NVIDIA Parakeet TDT CTC 110M (English), converted
+and quantized to int8 ONNX by the sherpa-onnx project. CC BY 4.0.
+https://huggingface.co/nvidia/parakeet-tdt_ctc-110m
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+
+Optional compact writing model: Qwen3.5-2B Q4_K_M, Apache 2.0.
+https://huggingface.co/unsloth/Qwen3.5-2B-GGUF
+https://huggingface.co/Qwen/Qwen3.5-2B
+
+The offline edition uses Alibaba Cloud Qwen3-4B-Instruct-2507, Apache 2.0,
+converted to Q4_K_M GGUF by Unsloth. Inference uses llama.cpp b13804.
+https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507
+https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF
+https://github.com/ggml-org/llama.cpp/releases/tag/b13804
+
+FFmpeg 9.0 runs as an unmodified, separate executable from the macOS
+arm64 imageio-ffmpeg 0.8.2 wheel. See FFmpeg-build.txt for the build
+options. The bundled binary contains GPL components.
+https://github.com/FFmpeg/FFmpeg/tree/n9.0
+https://github.com/imageio/imageio-ffmpeg
+https://github.com/imageio/ffmpeg-binaries
+
+YouTube imports use yt-dlp 2026.12.12 (macOS executable, including third-party
+components licensed under GPLv3+) and Deno 2.9.10 (MIT).
+https://www.gnu.org/licenses/gpl-3.0.txt
+https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12
+https://github.com/denoland/deno/releases/tag/v2.9.10
