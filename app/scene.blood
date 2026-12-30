@@ -13,7 +13,8 @@ fn Shoot.step(mut x: Shoot, mut s: State) -> bool needs { Native } {
             "home" => {}
             "drop" => s.hovering = true
             "empty" => s.rows = []
-            "themes" => s.theming = true
+            "bumpers" => s.screen = .Bumpers
+            "style" => s.screen = .Style
             "settings" => s.screen = .Settings
             _ => for i in 0..s.rows.len() {
                 let id = s.rows[i].id.clone()

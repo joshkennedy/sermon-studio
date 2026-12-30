@@ -47,9 +47,9 @@ Text keeps at least 4.5:1 against its surface in every theme. Color is never the
 A landscape is square dots on a 4 point grid, placed by an ordered dither, so tones mix by density. `app/sky.blood` draws it from numbers at the size it is shown.
 
 - It fills the panel when there is little else to see: an empty library, or a recording being worked on.
-- It is a band behind the head of the first screen, and a strip behind the bar of every other screen.
+- It is a band behind the head of the first screen and of the pages beside it, where it ends above the cards, and a strip behind the bar of a recording.
 - It never sits behind words. Bands and strips stay clear on the left, where the words are, and end before the content below.
-- The theme can be changed from the foot of the sidebar and in Settings. Both show each theme as a piece of its landscape.
+- The theme is changed in Settings, which shows each one as a piece of its landscape.
 
 The app icon is an open book drawn from two groups of sound levels, over the Vespers sky in pixels.
 
@@ -72,8 +72,10 @@ Times use tabular figures so they do not shift while they change.
 ## Layout
 
 - The window opens at 1280 by 840 and goes down to 1234 by 768. A 240 point sidebar sits on the window. Everything else sits in one rounded panel with a 10 point margin.
-- The sidebar holds what is useful from anywhere: search, recordings still to finish, each series, the theme and Settings.
-- Content on the panel keeps to one 944 point column. Settings use a narrower 680 point column.
+- The sidebar holds what is useful from anywhere: search, the recordings, Bumpers and cover, Note style, recordings still to finish, each series and Settings.
+- What shapes an episode has its own page in the sidebar. Settings holds only what is set once for the app: its theme, the podcast account and the models.
+- Every page opened from the sidebar has its name and purpose in the same place. Opened from a recording, it leads back to that recording.
+- Content on the panel keeps to one 944 point column. In Settings the name of each group sits beside its 680 point card.
 - The bar above a recording says where you are on the left and holds the next action on the right. The three steps are tabs under it.
 - Recordings are single lines with aligned columns: shape, name, speaker, length, status, day. Only a status that asks for something has a tinted label. The rest are plain words.
 - Gaps are 16 between cards, 24 to 32 inside them.
@@ -90,6 +92,10 @@ Times use tabular figures so they do not shift while they change.
 ## Icons
 
 SF Symbols on macOS, at the weight of the text beside them. An icon stands alone only when it is familiar (search, settings, play, back) and always carries an accessible name, which also shows when the pointer rests on it.
+
+## App icon
+
+A cream symbol on a square of 52 by 52 cells, over a sky set in the same dither as the landscapes. `app/badge.blood` draws every pair of its eight symbols and eight skies, and someone picks one of each in Settings. `Icon.swift` draws the pair the app comes with, a church window at dusk, for the bundle. The two must match.
 
 ## Words
 

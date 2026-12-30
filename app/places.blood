@@ -1,0 +1,128 @@
+/// The pages beside the recordings: what is added to every new episode, and how its notes are written.
+namespace studio
+
+priv const ART_W: f32 = 180.0
+priv const STYLE_W: f32 = 380.0
+
+/// A page under its name, laid out like the first screen so the sidebar can move between them.
+fn page(mut v: ui.View<Msg>, key: str, name: str, about: str, s: State, art: Art, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+    v.stack("view", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.scroll(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.stack("page", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                landscape(mut v, art)
+                v.col("in", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets { bottom: 64.0 } }) { mut v =>
+                    v.col("head", ui.Box { w: .Fixed(PAGE_W), h: .Hug }) { mut v =>
+                        v.row("way", ui.Box { w: .Fill, h: .Fixed(52.0), align: .Center }) { mut v => way_back(mut v, s, p) }
+                        text(mut v, "name", name, DISPLAY, p.ink)
+                        v.describe_heading()
+                        gap_h(mut v, "g1", 8.0)
+                        text(mut v, "about", about, ui.Font { size_pt: 15.0, line_height: 22.0 }, p.soft)
+                        gap_h(mut v, "g2", 28.0)
+                    }
+                    body(mut v)
+                }
+            }
+        }
+        fade(mut v, "more", p.paper, 28.0)
+    }
+}
+
+/// Leads back to the recording someone came from.
+priv fn way_back(mut v: ui.View<Msg>, s: State, p: Palette) {
+    if s.doomed.len == 0 { v.key(.Escape, ui.Mods {}, .Back) }
+    if !(s.from is .Episode) { return }
+    let st = v.style(ui.Style { hover_bg: .Some(p.well), pressed_bg: .Some(p.well), radius: 6.0 })
+    v.row("back", ui.Box { style: st, w: .Hug, h: .Fixed(26.0), align: .Center, gap: 2.0, pad: ui.Insets { right: 6.0 } }) { mut v =>
+        v.on_click(.Back)
+        v.describe_label("Back to ${s.heading()}")
+        symbol(mut v, "icon", "chevron.left", 11.0, p.soft)
+        text_line(mut v, "to", s.heading(), BODY, p.soft, 400.0)
+    }
+}
+
+fn bumpers(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    page(mut v, "bumpers", "Bumpers and cover", "Added to every new episode.\nYou can turn either bumper off while you trim.", s, art, p) { mut v =>
+        v.row("cards", ui.Box { w: .Fixed(PAGE_W), h: .Hug, gap: 16.0 }) { mut v =>
+            let card = card_style(mut v, p)
+            v.col("cover", ui.Box { style: card, w: .Fixed(ART_W + 48.0), h: .Hug, pad: ui.Insets.all(24.0) }) { mut v =>
+                let set = s.media.cover.available
+                cover(mut v, "art", art.show, ART_W, p)
+                gap_h(mut v, "g1", 16.0)
+                text(mut v, "name", "Cover", LABEL, p.ink)
+                text_fill(mut v, "about", if set { "Goes on every new episode" } else { "Square, 1400 to 3000 pixels" }, SMALL, p.soft)
+                gap_h(mut v, "g2", 14.0)
+                v.row("do", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+                    button(mut v, "pick", if set { "Replace" } else { "Choose file" }, .Plain, p, .PickMedia(.Cover))
+                    if set { icon_button(mut v, "drop", "trash", "Remove the cover", 14.0, p, .DropMedia(.Cover)) }
+                }
+            }
+            v.col("clips", ui.Box { w: .Fill, h: .Hug, gap: 16.0 }) { mut v =>
+                clip_card(mut v, "intro", "Intro", "Plays before the sermon", s.media.intro, .Intro, s, p)
+                clip_card(mut v, "outro", "Outro", "Plays after the sermon", s.media.outro, .Outro, s, p)
+            }
+        }
+    }
+}
+
+priv fn clip_card(mut v: ui.View<Msg>, key: str, name: str, when: str, clip: Clip, kind: Kind, s: State, p: Palette) {
+    let card = card_style(mut v, p)
+    v.col(key, ui.Box { style: card, w: .Fill, h: .Hug }) { mut v =>
+        setting(mut v, "file", 92.0) { mut v =>
+            named(mut v, name, if clip.available { "${clip.name}  ·  ${clock(clip.length)}" } else { "$when. An MP3, M4A or WAV of up to two minutes." }, p)
+            if clip.available {
+                let on = s.player.playing && s.player.sound == .Bumper(kind)
+                icon_button(mut v, "play", if on { "pause.fill" } else { "play.fill" }, if on { "Pause the ${name.lower()}" } else { "Listen to the ${name.lower()}" }, 12.0, p, .PlayBumper(kind))
+                icon_button(mut v, "drop", "trash", "Remove the ${name.lower()}", 14.0, p, .DropMedia(kind))
+                gap_w(mut v, "g", 4.0)
+            }
+            button(mut v, "pick", if clip.available { "Replace" } else { "Choose file" }, .Plain, p, .PickMedia(kind))
+        }
+        if clip.available {
+            rule(mut v, "r", p)
+            setting(mut v, "use", 60.0) { mut v =>
+                text(mut v, "scope", "Add to new episodes", BODY, p.ink)
+                push(mut v, "between")
+                switch(mut v, "on", "Add the ${name.lower()} to new episodes", clip.enabled, p, .UseMedia(kind), false)
+            }
+        }
+    }
+}
+
+fn note_style(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    page(mut v, "style", "Note style", "How the first draft of the notes is written.\nYou can edit every word afterward.", s, art, p) { mut v =>
+        v.row("cards", ui.Box { w: .Fixed(PAGE_W), h: .Hug, gap: 16.0 }) { mut v =>
+            let card = card_style(mut v, p)
+            v.col("shape", ui.Box { style: card, w: .Fixed(STYLE_W), h: .Hug }) { mut v =>
+                let (length, scripture) = (length_at(s.prefs.values.length), scripture_at(s.prefs.values.scripture))
+                pick_one(mut v, "length", "Length", ["2 short paragraphs", "4 paragraphs", "6 paragraphs"][length], ["Brief", "Standard", "Detailed"], length, p) { i => .SetLength(i) }
+                rule(mut v, "r", p)
+                pick_one(mut v, "scripture", "Scripture list", ["Leave it out", "Books and chapters", "Verses the transcript confirms"][scripture], ["None", "Chapters", "Verses"], scripture, p) { i => .SetScripture(i) }
+            }
+            v.col("guidance", ui.Box { style: card, w: .Fill, h: .Hug, pad: ui.Insets { left: 24.0, right: 24.0, top: 15.0, bottom: 24.0 } }) { mut v =>
+                v.row("head", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center }) { mut v =>
+                    text(mut v, "name", "Instructions for the writer", LABEL, p.ink)
+                    push(mut v, "between")
+                    if !std.bytes.eq(s.guidance.text, s.prefs.defaults.guidance) { button(mut v, "reset", "Reset", .Quiet, p, .ResetGuidance) }
+                }
+                gap_h(mut v, "g", 6.0)
+                let box = frame_style(mut v, s.guidance.focused, p)
+                v.col("box", ui.Box { style: box, w: .Fill, h: .Hug, pad: ui.Insets.xy(FIELD_IN, 8.0) }) { mut v =>
+                    area(mut v, "text", "Instructions for the writer", s.guidance, .Guidance, PAGE_W - STYLE_W - 16.0 - 48.0 - 2.0 * FIELD_IN, 151.0, BODY, p)
+                }
+            }
+        }
+    }
+}
+
+priv fn length_at(name: str) -> u64 { if std.bytes.eq(name, "brief") { 0 } else if std.bytes.eq(name, "standard") { 1 } else { 2 } }
+priv fn scripture_at(name: str) -> u64 { if std.bytes.eq(name, "none") { 0 } else if std.bytes.eq(name, "chapters") { 1 } else { 2 } }
+
+/// A question with three answers, and what the chosen one means.
+priv fn pick_one(mut v: ui.View<Msg>, key: str, name: str, means: str, answers: [str], on: u64, p: Palette, pick: |u64| -> Msg) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 24.0, right: 24.0, top: 20.0, bottom: 24.0 } }) { mut v =>
+        text(mut v, "name", name, LABEL, p.ink)
+        text(mut v, "means", means, SMALL, p.soft)
+        gap_h(mut v, "g", 12.0)
+        segments(mut v, "pick", answers, on, [true, true, true], (STYLE_W - 54.0) / 3.0, p, pick)
+    }
+}

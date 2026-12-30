@@ -1,0 +1,167 @@
+/// The app's icon: a symbol over a pixel sky, in any of the pairs someone can choose.
+namespace studio
+
+@derive(Copy, Eq) enum Sign { Window, Sunrise, Chapel, Book, Microphone, Wave, Play, Levels }
+@derive(Copy, Eq) enum Sky { Dusk, Dawn, Grove, Ember, Waters, Noon, Rose, Stone }
+
+/// The bundle carries the first of each. `Icon.swift` draws that pair for it.
+@derive(Copy, Eq) struct Badge { sign: Sign = .Window, sky: Sky = .Dusk }
+
+const SIGNS: [Sign; 8] = [.Window, .Sunrise, .Chapel, .Book, .Microphone, .Wave, .Play, .Levels]
+const SKIES: [Sky; 8] = [.Dusk, .Dawn, .Grove, .Ember, .Waters, .Noon, .Rose, .Stone]
+
+/// The picture is this many cells wide and high.
+const CELLS: u64 = 52
+priv const PAGE: u32 = 0xFFF6EA
+
+/// What each is called.
+fn Sign.name(x: Sign) -> str {
+    match x {
+        .Window => "Church window", .Sunrise => "Sunrise", .Chapel => "Chapel", .Book => "Open book"
+        .Microphone => "Microphone", .Wave => "Sound wave", .Play => "Play", .Levels => "Sun over sound"
+    }
+}
+fn Sky.name(x: Sky) -> str {
+    match x {
+        .Dusk => "Dusk", .Dawn => "First light", .Grove => "Olive grove", .Ember => "Ember"
+        .Waters => "Still waters", .Noon => "Noon", .Rose => "Rose", .Stone => "Stone"
+    }
+}
+/// How a choice is saved.
+fn Badge.id(b: Badge) -> str {
+    let sign = match b.sign {
+        .Window => "window", .Sunrise => "sunrise", .Chapel => "chapel", .Book => "book"
+        .Microphone => "microphone", .Wave => "wave", .Play => "play", .Levels => "levels"
+    }
+    let sky = match b.sky {
+        .Dusk => "dusk", .Dawn => "dawn", .Grove => "grove", .Ember => "ember"
+        .Waters => "waters", .Noon => "noon", .Rose => "rose", .Stone => "stone"
+    }
+    "$sign-$sky"
+}
+
+/// The icon a saved name stands for. Anything unknown is the one the app comes with.
+fn badge_named(id: str) -> Badge {
+    for sign in SIGNS { for sky in SKIES {
+        let b = Badge { sign, sky }
+        if std.bytes.eq(b.id(), id) { return b }
+    } }
+    Badge {}
+}
+
+/// From the top of the sky to the horizon.
+priv fn Sky.ramp(x: Sky) -> [u32; 6] {
+    match x {
+        .Dusk => [0x15132E, 0x2B2A78, 0x5B3CC0, 0xA948CC, 0xF07FC6, 0xFFC08A]
+        .Dawn => [0x4A1B3D, 0x8E2F4E, 0xD04E4C, 0xEE7A4A, 0xF8A862, 0xFFD596]
+        .Grove => [0x0E2A27, 0x1A4A3D, 0x2F7156, 0x679C62, 0xB0BF68, 0xF0D680]
+        .Ember => [0x0B0F2C, 0x142456, 0x26468C, 0x7B4F93, 0xDD6547, 0xFFB754]
+        .Waters => [0x05161D, 0x0A303C, 0x125561, 0x1C8583, 0x52BBA6, 0xB9EBD2]
+        .Noon => [0x10307E, 0x1B4DAF, 0x2F72D8, 0x5B9DEE, 0x93C3F7, 0xFFE3B0]
+        .Rose => [0x360D2C, 0x701D4C, 0xB4366C, 0xE06288, 0xF398A4, 0xFFD0BC]
+        .Stone => [0x111114, 0x25262C, 0x3F4049, 0x656772, 0x9094A0, 0xC6C9D1]
+    }
+}
+
+/// One cell of a symbol: `x` from the middle, `y` from the top, and its place in the dither.
+@derive(Copy)
+priv struct Cell { x: f32, y: f32, th: f32, ramp: [u32; 6] }
+
+priv fn Cell.shade(c: Cell) -> Ink { ink(c.ramp[0]).toward(ink(0x000000), 0.12) }
+
+/// The sun and the light around it, or nothing.
+priv fn Cell.sun(c: Cell, y: f32) -> Option<Ink> {
+    let d = std.f32.hypot(c.x, c.y - y)
+    if d < 12.0 { .Some(ink(PAGE)) }
+    else if d < 19.0 && c.th > (d - 12.0) / 7.0 * 0.75 + 0.25 { .Some(ink(c.ramp[5]).toward(ink(0xFFFFFF), 0.15)) }
+    else { .None }
+}
+
+/// Inside a pointed arch `w` to each side, from `top` to `foot`.
+priv fn Cell.arched(c: Cell, w: f32, top: f32, foot: f32) -> bool {
+    let (x, spring) = (std.f32.abs(c.x), 24.0f32)
+    if c.y >= foot { return false }
+    if c.y >= spring { return x < w }
+    let r = (w * w + (spring - top) * (spring - top)) / (2.0 * w)
+    std.f32.hypot(x + r - w, c.y - spring) < r
+}
+
+/// What a symbol draws in a cell. Nothing lets the sky through.
+priv fn Sign.at(s: Sign, c: Cell) -> Option<Ink> {
+    let (x, y, page) = (std.f32.abs(c.x), c.y, ink(PAGE))
+    // The cell's column, from the left.
+    let col = (c.x + 25.5).to_u64()
+    match s {
+        .Window => {
+            if !c.arched(14.0, 6.0, 45.0) { return .None }
+            if !c.arched(11.0, 10.5, 42.0) || x < 1.5 || (y >= 25.0 && y < 28.0) { return .Some(page) }
+            // The light inside runs the other way, brightest at the top.
+            .Some(step_of(c.ramp, (5.4 - (y - 10.0) * 0.081) / 5.0, c.th))
+        }
+        .Sunrise => {
+            let at = col.to_f32()
+            let near = 40.5 + 2.6 * std.f32.sin(at / 8.5 + 2.2)
+            let far = 35.5 + 2.4 * std.f32.sin(at / 7.0 + 0.2)
+            if y > near { return .Some(c.shade()) }
+            if y > far { return .Some(if (y - far) / (near - far + 3.0) < c.th + 0.47 { ink(c.ramp[1]).toward(ink(c.ramp[2]), 0.35) } else { c.shade() }) }
+            c.sun(29.0)
+        }
+        .Chapel => {
+            let cross = (x < 1.0 && y >= 5.0 && y < 13.0) || (x < 3.0 && y >= 7.0 && y < 9.0)
+            let tower = (x < 5.0 && y >= 20.0 && y < 43.0) || (y >= 13.0 && y < 20.0 && x < (y - 12.0) * 0.72)
+            let hall = x >= 5.0 && ((x < 16.0 && y >= 32.0 && y < 43.0) || (y >= 25.0 && y < 32.0 && x < 4.0 + (y - 24.0) * 1.8))
+            if !cross && !tower && !hall { return if y > 41.6 + 1.2 * std.f32.sin(col.to_f32() / 9.0 + 0.6) { .Some(c.shade()) } else { .None } }
+            let open = (x < 2.0 && y >= 23.0 && y < 28.0) || (x < 2.0 && y >= 35.0) || (x < 1.0 && y >= 34.0) || (x >= 9.0 && x < 12.0 && y >= 34.0 && y < 39.0)
+            .Some(if open { c.shade() } else { page })
+        }
+        .Book => {
+            let a = x - 1.0
+            if a < 0.0 || a > 19.0 { return .None }
+            let bow = if a < 15.0 { 4.2 * std.f32.sin(3.14159 * raised(a / 15.0, 0.8)) } else { 0.0 }
+            let top = 16.0 - bow + 3.2 * (1.0 - a / 19.0)
+            if (y >= top && y < top + 19.0) || (y >= top + 21.0 && y < top + 24.0) { .Some(page) } else { .None }
+        }
+        .Microphone => {
+            let ring = std.f32.hypot(c.x, y - 23.0)
+            let head = std.f32.hypot(c.x, y - std.num.clamp<f32>(y, 15.0, 24.0)) < 7.2
+            let arm = y >= 22.0 && ring > 10.4 && ring < 13.6
+            if head || arm || (x < 2.0 && y >= 36.0 && y < 41.0) || (x < 8.0 && y >= 41.0 && y < 44.0) { .Some(page) } else { .None }
+        }
+        .Wave => {
+            let tall: [f32; 7] = [10.0, 22.0, 16.0, 34.0, 20.0, 28.0, 12.0]
+            if col < 6 || col >= 48 || (col - 6) % 6 > 3 { return .None }
+            if std.f32.abs(y - 26.0) <= tall[(col - 6) / 6] / 2.0 { .Some(page) } else { .None }
+        }
+        .Play => {
+            let a = c.x + 11.0
+            if a >= 0.0 && a < 26.0 && std.f32.abs(y - 26.0) <= 15.5 * (1.0 - a / 26.0) + 0.4 { .Some(page) } else { .None }
+        }
+        .Levels => {
+            let tall: [f32; 9] = [8.0, 13.0, 10.0, 17.0, 21.0, 15.0, 19.0, 12.0, 9.0]
+            if (col + 1) % 6 < 4 && y >= 52.0 - tall[(col + 1) / 6] { return .Some(c.shade()) }
+            c.sun(25.0)
+        }
+    }
+}
+
+/// A square picture with `scale` pixels to a cell. Whoever shows it rounds the corners.
+/// Without a symbol it is the sky alone.
+fn badge(sign: Option<Sign>, sky: Sky, scale: u64) -> Picture {
+    let px = CELLS * scale
+    let rgba = Vec.filled<u8>(px * px * 4, 255)
+    let ramp = sky.ramp()
+    for y in 0..CELLS {
+        for x in 0..CELLS {
+            let c = Cell { x: x.to_f32() - 25.5, y: y.to_f32() + 0.5, th: threshold(x, y), ramp }
+            let drawn: Option<Ink> = if sign is .Some(s) { s.at(c) } else { .None }
+            let tone = drawn ?? step_of(ramp, std.f32.pow(c.y / 52.0, 1.15) * 1.06, c.th)
+            for v in 0..scale { for u in 0..scale {
+                let at = ((y * scale + v) * px + x * scale + u) * 4
+                rgba[at] = tone.r.to_u8()
+                rgba[at + 1] = tone.g.to_u8()
+                rgba[at + 2] = tone.b.to_u8()
+            } }
+        }
+    }
+    Picture { w: px, h: px, rgba }
+}

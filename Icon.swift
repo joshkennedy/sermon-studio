@@ -1,7 +1,7 @@
 import AppKit
 
-// An open book drawn from two facing groups of sound levels, over an evening sky set in pixels.
-// `emblem` in app/sky.blood draws the same picture for the sidebar.
+// The icon the app comes with: a church window over an evening sky set in pixels.
+// app/badge.blood draws the same picture inside the app, and the others someone can choose.
 //
 // It is written twice. Studio.icon fills its whole square, and macOS 26 and later cut the shape.
 // Studio.iconset has the shape and margin drawn in, for earlier systems. A later system would
@@ -10,8 +10,6 @@ let iconset=URL(fileURLWithPath:"build/Studio.iconset"),icon=URL(fileURLWithPath
 let assets=icon.appendingPathComponent("Assets")
 for folder in [iconset,assets] { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
 let cells=52,sky=[0x15132E,0x2B2A78,0x5B3CC0,0xA948CC,0xF07FC6,0xFFC08A],page=0xFFF6EA
-/// The four levels of a page, from the spine out: how tall each is and how far it lifts.
-let levels:[(tall:Int,lift:Int)]=[(20,0),(27,3),(25,5),(22,6)]
 
 func color(_ hex:Int)->NSColor {
     NSColor(srgbRed:CGFloat(hex>>16&255)/255,green:CGFloat(hex>>8&255)/255,blue:CGFloat(hex&255)/255,alpha:1)
@@ -22,14 +20,23 @@ func threshold(_ x:Int,_ y:Int)->Double {
     for i in 0..<3 { let p=x>>i&1,q=y>>i&1; n=n*4+(p^q)*2+q }
     return (Double(n)+0.5)/64
 }
-func shade(_ x:Int,_ y:Int)->Int {
-    let spine=(x>=26 ? x-26:25-x)-1
-    if spine>=0&&spine<20&&spine%5<3 {
-        let level=levels[spine/5],foot=39-level.lift
-        if y>=foot-level.tall&&y<foot { return page }
+/// Inside a pointed arch `w` to each side of the middle, from `top` to `foot`.
+func arched(_ x:Double,_ y:Double,_ w:Double,_ top:Double,_ foot:Double)->Bool {
+    let spring=24.0
+    if y>=foot { return false }
+    if y>=spring { return x<w }
+    let r=(w*w+(spring-top)*(spring-top))/(2*w)
+    return hypot(x+r-w,y-spring)<r
+}
+func shade(_ column:Int,_ row:Int)->Int {
+    let x=abs(Double(column)-25.5),y=Double(row)+0.5
+    func step(_ at:Double)->Int { sky[Int(min(max(at+(threshold(column,row)-0.5)*0.9+0.5,0),5))] }
+    if arched(x,y,14,6,45) {
+        if !arched(x,y,11,10.5,42)||x<1.5||(y>=25&&y<28) { return page }
+        // The light inside runs the other way, brightest at the top.
+        return step(5.4-(y-10)*0.081)
     }
-    let at=pow((Double(y)+0.5)/Double(cells),1.15)*5.3+(threshold(x,y)-0.5)*0.9+0.5
-    return sky[Int(min(max(at,0),5))]
+    return step(pow(y/Double(cells),1.15)*5.3)
 }
 
 /// The picture on a canvas 1024 units wide, `inset` from each edge, as a PNG `pixels` wide.

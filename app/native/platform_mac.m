@@ -136,6 +136,52 @@ void studio_audio_seek(int64_t ms) { player.currentTime = (double)ms / 1000.0; }
 int64_t studio_audio_position(void) { return (int64_t)(player.currentTime * 1000.0); }
 int32_t studio_audio_playing(void) { return player.playing; }
 
+// The outline macOS gives an icon, which an icon set while running has to bring itself.
+static NSBezierPath *icon_outline(NSRect box) {
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    CGFloat r = box.size.width / 2;
+    for (int i = 0; i < 720; i++) {
+        double t = i * M_PI / 360, c = cos(t), s = sin(t);
+        NSPoint at = NSMakePoint(NSMidX(box) + r * copysign(pow(fabs(c), 0.4), c), NSMidY(box) + r * copysign(pow(fabs(s), 0.4), s));
+        if (i) [path lineToPoint:at]; else [path moveToPoint:at];
+    }
+    [path closePath];
+    return path;
+}
+
+static NSImage *icon_image(const uint8_t *rgba, size_t len) {
+    NSInteger cells = (NSInteger)sqrt((double)len / 4);
+    if (cells < 1 || (size_t)(cells * cells * 4) != len) return nil;
+    NSBitmapImageRep *small = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:cells pixelsHigh:cells
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:cells * 4 bitsPerPixel:32];
+    NSBitmapImageRep *large = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:1024 pixelsHigh:1024
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    if (!small || !large) return nil;
+    memcpy(small.bitmapData, rgba, len);
+    NSRect box = NSMakeRect(100, 100, 824, 824);
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:large];
+    [icon_outline(box) addClip];
+    [small drawInRect:box fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:NO
+                hints:@{NSImageHintInterpolation : @(NSImageInterpolationNone)}];
+    [NSGraphicsContext restoreGraphicsState];
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(1024, 1024)];
+    [image addRepresentation:large];
+    return image;
+}
+
+void studio_icon_show(const uint8_t *rgba, size_t len, int32_t changed) {
+    NSImage *image = len ? icon_image(rgba, len) : nil;
+    NSString *app = NSBundle.mainBundle.bundleIdentifier ? NSBundle.mainBundle.bundlePath : nil;
+    if (app) {
+        // The Finder keeps a chosen icon in a file of this name. An update to the app removes it.
+        BOOL has = [NSFileManager.defaultManager fileExistsAtPath:[app stringByAppendingPathComponent:@"Icon\r"]];
+        // This fails for an app that cannot be written to. The Dock still shows the choice while it runs.
+        if (changed || has != (image != nil)) [NSWorkspace.sharedWorkspace setIcon:image forFile:app options:0];
+    }
+    if (image || changed) NSApp.applicationIconImage = image;
+}
+
 int64_t studio_resources(uint8_t *out, size_t cap) {
     if (!NSBundle.mainBundle.bundleIdentifier) return 0;
     NSData *bytes = [NSBundle.mainBundle.resourcePath dataUsingEncoding:NSUTF8StringEncoding];

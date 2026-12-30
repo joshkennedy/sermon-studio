@@ -118,11 +118,13 @@ class Requests(unittest.TestCase):
         tags = json.loads(tags.stdout)["format"]["tags"]
         self.assertEqual((tags["artist"], tags["album"]), ("Ann Lee", "Mark"))
 
-    def test_the_theme_is_remembered(self):
+    def test_the_theme_and_icon_are_remembered(self):
         with patch.object(server.s, "HOME", self.home):
             self.assertIn("Unknown", self.ask(op="look", look="../x")["error"])
             self.ask(op="look", look="vespers")
-            self.assertEqual(self.bridge.look(), "vespers")
+            self.assertIn("Unknown", self.ask(op="icon", icon="../x")["error"])
+            self.ask(op="icon", icon="chapel-rose")
+            self.assertEqual((self.bridge.recall("Look.txt"), self.bridge.recall("Icon.txt")), ("vespers", "chapel-rose"))
 
     def test_a_new_cut_can_keep_written_notes(self):
         self.finish()

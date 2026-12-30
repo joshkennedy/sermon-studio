@@ -51,7 +51,7 @@ priv fn overview(mut v: ui.View<Msg>, s: State, p: Palette) {
             if s.media.intro.available { switch(mut v, "intro", "Intro", s.intro, p, .UseIntro) }
             if s.media.intro.available && s.media.outro.available { gap_w(mut v, "g2", 20.0) }
             if s.media.outro.available { switch(mut v, "outro", "Outro", s.outro, p, .UseOutro) }
-            if !s.media.intro.available && !s.media.outro.available { button(mut v, "bumpers", "Add an intro or outro", .Quiet, p, .Go(.Settings)) }
+            if !s.media.intro.available && !s.media.outro.available { button(mut v, "bumpers", "Add an intro or outro", .Quiet, p, .Go(.Bumpers)) }
         }
         gap_h(mut v, "g1", 10.0)
         v.stack("wave", ui.Box { w: .Fixed(WAVE_W + 2.0 * WAVE_IN), h: .Fixed(WAVE_H + 28.0) }) { mut v =>

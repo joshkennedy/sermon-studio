@@ -228,7 +228,7 @@ class Bridge:
     def op_hello(self, data):
         self.op_castos(data)
         return dict(models=self.models(), media=self.bumpers(), notes=self.preferences(),
-                    castos=self.connection(), rows=self.library(), look=self.look())
+                    castos=self.connection(), rows=self.library(), look=self.recall("Look.txt"), icon=self.recall("Icon.txt"))
 
     def op_list(self, data):
         return self.library()
@@ -304,14 +304,19 @@ class Bridge:
         return self.preferences()
 
     def op_look(self, data):
-        look = str(data["look"])
-        if not re.fullmatch("[a-z-]{1,24}", look):
-            raise ValueError("Unknown theme.")
-        self.studio.save(self.studio.HOME/"Look.txt", look)
-        return look
+        return self.remember("Look.txt", data["look"], "Unknown theme.")
 
-    def look(self):
-        path = self.studio.HOME/"Look.txt"
+    def op_icon(self, data):
+        return self.remember("Icon.txt", data["icon"], "Unknown icon.")
+
+    def remember(self, name, value, wrong):
+        if not re.fullmatch("[a-z-]{1,24}", str(value)):
+            raise ValueError(wrong)
+        self.studio.save(self.studio.HOME/name, value)
+        return value
+
+    def recall(self, name):
+        path = self.studio.HOME/name
         return path.read_text().strip() if path.is_file() else ""
 
     def op_models(self, data):

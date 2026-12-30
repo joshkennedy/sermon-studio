@@ -165,8 +165,7 @@ priv fn State.go(mut s: State, screen: Screen) needs { Native } {
     s.silence()
     s.save()
     if s.screen == screen { return }
-    s.from = s.screen
-    s.screen = screen
+    s.enter(screen)
     if screen is .Home { s.ask(.List, "list") }
 }
 
@@ -221,7 +220,7 @@ fn State.update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { Native, 
         .Back => {
             s.silence()
             s.save()
-            if s.screen is .Settings && s.from is .Episode { s.screen = .Episode }
+            if !(s.screen is .Episode) && s.from is .Episode { s.screen = .Episode }
             else { s.screen = .Home; s.ask(.List, "list") }
         }
         .SetStep(step) => { s.silence(); s.save(); s.step = step; s.sure = false; s.dating = false; s.landing = step is .Notes }
@@ -230,8 +229,8 @@ fn State.update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { Native, 
         .Type(x) => if x is .Search { c.focus(ui.key("window").child("all").child("side").child("search").child("words")) }
             else if x is .Link { c.focus(spot(["home", "page", "in", "welcome", "ways", "link", "words"])) }
         .SetShelf(x) => s.shelf = x
+        .SetBadge(x) => { s.badge = x; s.ask(.Icon, "icon", ",\"icon\":\"${x.id()}\"") }
         .SetLook(x) => { s.look = x; s.ask(.Look, "look", ",\"look\":\"${x.id()}\"") }
-        .ShowThemes(on) => s.theming = on
         .EditDay(on) => {
             s.dating = on
             if on { c.focus(spot(["page", "notes", "cards", "write", "form", "when", "day", "frame", "words"])) }
@@ -369,12 +368,12 @@ priv fn State.media_change(mut s: State, kind: Kind, action: str, more: str = ""
     s.ask(.Media, "media", ",\"kind\":\"${kind_name(kind)}\",\"action\":\"$action\"$more")
 }
 
-/// A picture dropped on Settings is new cover art. Anywhere else it is a slip, and changes nothing.
+/// A picture dropped on Bumpers and cover is new cover art. Anywhere else it is a slip, and changes nothing.
 priv fn State.media_target(mut s: State, path: str) -> bool needs { Native } {
     let low = path.lower()
     if !(low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png")) || low.starts_with("http") { return false }
-    if s.screen is .Settings { s.media_change(.Cover, "upload", ",\"path\":${quoted(path)}") }
-    else { s.say("That’s a picture. Drop a recording here, or drop cover art on Settings.", true) }
+    if s.screen is .Bumpers { s.media_change(.Cover, "upload", ",\"path\":${quoted(path)}") }
+    else { s.say("That’s a picture. Drop a recording here, or drop cover art on Bumpers and cover.", true) }
     true
 }
 

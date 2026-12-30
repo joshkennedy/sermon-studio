@@ -115,6 +115,7 @@ priv fn State.hear(mut s: State, line: Vec<u8>) needs { Native, std.sys.Fs } {
             s.castos = r.ok.castos.clone()
             s.rows = r.ok.rows.clone()
             s.look = look_named(r.ok.look)
+            s.badge = badge_named(r.ok.icon)
             s.greeted = true
         }
         .List => if read<RowsReply>(line) is .Some(r) { s.rows = r.ok.clone() }
@@ -137,7 +138,7 @@ priv fn State.hear(mut s: State, line: Vec<u8>) needs { Native, std.sys.Fs } {
         .Notes => if read<NotesReply>(line) is .Some(r) { s.prefs = r.ok.clone() }
         .Models => if read<ModelsReply>(line) is .Some(r) { s.take_models(r.ok) }
         .Castos => if read<CastosReply>(line) is .Some(r) { s.castos = r.ok.clone() }
-        .Stop | .Look => {}
+        .Stop | .Look | .Icon => {}
     }
 }
 

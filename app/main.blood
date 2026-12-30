@@ -7,8 +7,10 @@ struct Art {
     sky_look: Look = .System, sky_cut: Cut = .Full
     /// The theme has no landscape.
     bare: bool = false
-    mark: ui.ImageId = ui.ImageId.none()
-    chips: [ui.ImageId; 8] = [ui.ImageId.none(); 8]
+    /// The icon these were drawn for: in the sidebar, in Settings, and its symbols and skies.
+    badge: Option<Badge> = .None
+    mark: ui.ImageId = ui.ImageId.none(), icon: ui.ImageId = ui.ImageId.none()
+    signs: [ui.ImageId; 8] = [ui.ImageId.none(); 8], skies: [ui.ImageId; 8] = [ui.ImageId.none(); 8]
     swatches: [ui.ImageId; 8] = [ui.ImageId.none(); 8]
     cover: ui.ImageId = ui.ImageId.none(), cover_path: str = ""
     show: ui.ImageId = ui.ImageId.none(), show_path: str = ""
@@ -34,16 +36,29 @@ priv fn Art.scene(mut a: Art, mut win: ui.Window, s: State) needs { ui.WindowHos
     a.sky = win.replace_image(a.sky, pic.rgba[..], pic.w, pic.h)
 }
 
-/// Draws the app's mark and every theme in small, once.
+/// Draws every theme in small, once.
 priv fn Art.miniatures(mut a: Art, mut win: ui.Window) needs { ui.WindowHost } {
-    let mark = emblem()
-    a.mark = win.replace_image(a.mark, mark.rgba[..], mark.w, mark.h)
     for i in 0..8u64 {
-        let small = miniature(LOOKS[i], CHIP_W, CHIP_H)
-        a.chips[i] = win.replace_image(a.chips[i], small.rgba[..], small.w, small.h)
-        let large = miniature(LOOKS[i], SWATCH_W - 8.0, SWATCH_H - 8.0)
-        a.swatches[i] = win.replace_image(a.swatches[i], large.rgba[..], large.w, large.h)
+        let small = miniature(LOOKS[i], SWATCH_W - 8.0, SWATCH_H - 8.0)
+        a.swatches[i] = win.replace_image(a.swatches[i], small.rgba[..], small.w, small.h)
     }
+}
+
+/// Draws the chosen icon, and the choices as they would look with it.
+priv fn Art.badges(mut a: Art, mut win: ui.Window, b: Badge) needs { ui.WindowHost } {
+    let first = a.badge is .None
+    let mark = badge(.Some(b.sign), b.sky, 1)
+    a.mark = win.replace_image(a.mark, mark.rgba[..], mark.w, mark.h)
+    let icon = badge(.Some(b.sign), b.sky, 4)
+    a.icon = win.replace_image(a.icon, icon.rgba[..], icon.w, icon.h)
+    for i in 0..8u64 {
+        let sign = badge(.Some(SIGNS[i]), b.sky, 2)
+        a.signs[i] = win.replace_image(a.signs[i], sign.rgba[..], sign.w, sign.h)
+        if !first { continue }
+        let sky = badge(.None, SKIES[i], 2)
+        a.skies[i] = win.replace_image(a.skies[i], sky.rgba[..], sky.w, sky.h)
+    }
+    a.badge = .Some(b)
 }
 
 const PICTURE: u64 = 480
@@ -80,7 +95,6 @@ fn window(mut v: ui.View<Msg>, s: State, art: Art) {
     let back = v.style(ui.Style { bg: .Some(p.outer) })
     v.stack("window", ui.Box { style: back, w: .Fill, h: .Fill }) { mut v =>
         shell(mut v, s, art, p)
-        if s.theming { theme_menu(mut v, s, art, p) }
         if s.doomed.len > 0 { deleting(mut v, s, p) }
         if s.notice.len > 0 { toast(mut v, s, p) }
         if s.doomed.len > 0 { return }
@@ -166,6 +180,14 @@ pub fn main() -> u8 {
         ) {
             if !attached { Native.drop_attach(); attached = true }
             if art.swatches[0].raw == 0 { r.with_window(ui.app.MAIN) { mut win => art.miniatures(mut win) } }
+            if s.greeted && art.badge != .Some(s.badge) {
+                // The bundle already has the icon the app comes with, so that one is sent as nothing.
+                let own = s.badge == Badge {}
+                let face = badge(.Some(s.badge.sign), s.badge.sky, 1)
+                Native.icon_show(face.rgba[0..(if own { 0 } else { face.rgba.len() })], if art.badge is .None { 0 } else { 1 })
+                r.with_window(ui.app.MAIN) { mut win => art.badges(mut win, s.badge) }
+                r.invalidate(ui.app.MAIN)
+            }
             if art.stale(s) {
                 r.with_window(ui.app.MAIN) { mut win => art.scene(mut win, s) }
                 r.invalidate(ui.app.MAIN)

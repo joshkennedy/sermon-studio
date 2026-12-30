@@ -24,7 +24,9 @@ Both interfaces open the same library, one at a time. The editor keeps its own C
 | I, O | Start or end the episode at the playhead |
 | Escape | Go back |
 
-Speaker, series and scripture can be added beside the date on the Notes step. They close the published notes, name the artist and album of an exported MP3, and group recordings in the sidebar. Eight themes are at the foot of the sidebar and in Settings.
+Speaker, series and scripture can be added beside the date on the Notes step. They close the published notes, name the artist and album of an exported MP3, and group recordings in the sidebar. Eight themes are in Settings, and so is the app icon: any of eight symbols over any of eight skies.
+
+**Bumpers and cover** in the sidebar holds the intro, the outro and the cover for new episodes. **Note style** sets how long the first draft is, how it lists Scripture and what the writer is told.
 
 Deleting a recording moves its folder to the system Trash. A published episode stays online.
 

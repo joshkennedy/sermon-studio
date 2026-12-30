@@ -23,6 +23,9 @@ void studio_drop_attach(void);
 int32_t studio_drop_hovering(void);
 // Copies the dropped path or link and clears it. Returns its length.
 int64_t studio_drop_take(uint8_t *out, size_t cap);
+// Gives the app the icon drawn in this square of straight RGBA cells, or its own when empty.
+// `changed` is 0 when the app has only just started and the choice is an old one.
+void studio_icon_show(const uint8_t *rgba, size_t len, int32_t changed);
 int32_t studio_prefers_dark(void);
 int32_t studio_reduces_motion(void);
 

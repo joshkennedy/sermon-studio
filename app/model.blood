@@ -51,13 +51,13 @@ struct Castos { connected: bool = false, podcast: str = "", feed: str = "" }
 @derive(std.Json)
 struct Hello {
     models: Models = Models {}, media: Media = Media {}, notes: NoteSettings = NoteSettings {}
-    castos: Castos = Castos {}, rows: Vec<Row> = [], look: str = ""
+    castos: Castos = Castos {}, rows: Vec<Row> = [], look: str = "", icon: str = ""
 }
 
 /// One line of the transcript, ready to draw.
 struct Line { start: i64, end: i64, stamp: str, text: str }
 
-@derive(Copy, Eq) enum Screen { Home, Episode, Settings }
+@derive(Copy, Eq) enum Screen { Home, Episode, Bumpers, Style, Settings }
 @derive(Copy, Eq) enum Step { Trim, Notes, Publish }
 @derive(Copy, Eq) enum Edge { Start, End }
 @derive(Copy, Eq) enum Host { Castos, Files }
@@ -66,7 +66,7 @@ struct Line { start: i64, end: i64, stamp: str, text: str }
 /// What is loaded in the player.
 @derive(Copy, Eq) enum Sound { None, Service, Finished, Bumper(Kind) }
 /// What a reply from the worker is for.
-@derive(Copy, Eq) enum Ask { Hello, List, Import, Open, Do, Save, Stop, Media, Notes, Models, Castos, Export, Look, Delete }
+@derive(Copy, Eq) enum Ask { Hello, List, Import, Open, Do, Save, Stop, Media, Notes, Models, Castos, Export, Look, Icon, Delete }
 
 @derive(Copy, Eq) enum Todo { None, Build, Rewrite, Publish }
 
@@ -78,10 +78,9 @@ struct Player { sound: Sound = .None, playing: bool = false, at: i64 = 0, until:
 
 struct State {
     look: Look = .System
+    badge: Badge = Badge {}
     /// The computer is set to a dark appearance.
     night: bool = false
-    /// The sidebar shows every theme.
-    theming: bool = false
     /// The worker has said what is in the library.
     greeted: bool = false
     worker: i32 = -1
@@ -212,7 +211,7 @@ fn State.called(s: State, key: str) -> str {
 enum Msg {
     Woke, Worker, Tick, Autosave
     Go(Screen), OpenKey(str), Back, SetStep(Step)
-    SetSearch(str), Type(Input), Entered(Input), Left(Input), Withdraw(Input), Typed { into: Input, value: str }, SetShelf(Shelf), SetLook(Look), ShowThemes(bool), EditDay(bool), UseLink, Choose
+    SetSearch(str), Type(Input), Entered(Input), Left(Input), Withdraw(Input), Typed { into: Input, value: str }, SetShelf(Shelf), SetLook(Look), SetBadge(Badge), EditDay(bool), UseLink, Choose
     DragWave(ui.DragEvent), DragTape { edge: Edge, ev: ui.DragEvent, width: f32 }
     Nudge { edge: Edge, by: i64 }, SetEdge { edge: Edge, at: i64 }, MarkHere(Edge)
     Play, PlayEdge(Edge), Skip(i64), SeekTo(i64), PlayBumper(Kind)
@@ -303,6 +302,15 @@ fn name_of(title: str, day: str, file: str) -> str {
     let dot = file.len
     while dot > 0 && file.byte(dot - 1) != 46 { dot -= 1 }
     if dot > 1 && file.len - dot <= 4 { file[0..dot - 1].clone() } else { file.clone() }
+}
+
+/// What to call the recording that is open.
+fn State.heading(s: State) -> str { if s.title.len > 0 { s.title } else { name_of("", s.ep.day, s.ep.name) } }
+
+/// Moves to a screen. Looking around the others keeps the way back to a recording.
+fn State.enter(mut s: State, screen: Screen) {
+    if s.screen is .Home | .Episode { s.from = s.screen }
+    s.screen = screen
 }
 
 /// Who spoke, the series and the passage, as they close the published notes.

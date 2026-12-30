@@ -100,6 +100,20 @@ test "every theme is found again by the name it is saved under" {
     assert !Look.System.shown(false).dark()
 }
 
+test "every icon is found again by the name it is saved under, and draws its symbol" {
+    for sky in SKIES {
+        let bare = badge(.None, sky, 1)
+        for sign in SIGNS {
+            let b = Badge { sign, sky }
+            assert badge_named(b.id()) == b
+            let (pic, drawn): (Picture, u64) = (badge(.Some(sign), sky, 1), 0)
+            for i in 0..CELLS * CELLS { if pic.rgba[i * 4] != bare.rgba[i * 4] { drawn += 1 } }
+            assert drawn > 300
+        }
+    }
+    assert badge_named("no such icon") == Badge {}
+}
+
 test "a landscape keeps clear of the words on its left" {
     for look in LOOKS {
         if look is .System || !look.scenic() { continue }
@@ -124,6 +138,16 @@ test "suggestions come from earlier recordings, once each" {
     let groups = s.groups()
     assert groups.len() == 1
     assert groups[0].1 == 5
+}
+
+test "looking around the other places keeps the way back to a recording" {
+    let s = State { screen: .Episode }
+    s.enter(.Bumpers)
+    s.enter(.Settings)
+    assert s.from == Screen.Episode
+    s.enter(.Home)
+    s.enter(.Style)
+    assert s.from == Screen.Home
 }
 
 test "credits list only what was filled in" {
