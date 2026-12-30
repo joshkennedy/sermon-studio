@@ -90,3 +90,7 @@ For a lighter developer build run `./build.sh`. This variant uses a separate dev
 Choose **Connect Castos** and enter a numeric podcast ID, the corresponding public Castos RSS address and a token. The Mac stores them in Keychain. There is no fallback account. Review the displayed URL before confirming publication or replacing the public artwork. The worker checks the configured feed against the selected podcast, checks for duplicates, and verifies the published item, description and MP3. An unverified submission must be checked before retrying. The service time is 10:30 a.m. in the Mac’s local time zone.
 
 If upgrading from a build with a fixed publisher, keep the previous library backed up and reconnect your own podcast. Previously exported MP3s retain their embedded media and metadata until rebuilt.
+
+## License
+
+Sermon Studio is under the [MIT License](LICENSE). A packaged app also carries other people's work under their own terms, including FFmpeg and yt-dlp, whose builds contain GPL components and run as separate programs, and the speech and writing models. `AV-NOTICES.txt` lists them, and every packaged app includes it with the full license texts.

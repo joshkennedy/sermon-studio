@@ -79,6 +79,7 @@ cp -R "$site"/numpy-*.dist-info/licenses "$licenses/Numpy"
 cp "$("$py" -c 'import sys;print(sys.base_prefix)')/lib/python3.12/LICENSE.txt" "$licenses/Python.txt"
 cp build/compiler/{LICENSE,UNICODE-LICENSE.txt,THIRD-PARTY-NOTICES.md} "$licenses/"
 cp AV-NOTICES.txt "$licenses/Notices.txt"
+cp LICENSE "$licenses/Sermon Studio.txt"
 if find "$res" -type f \( -iname '*.wav' -o -iname '*.mp3' -o -iname '*.m4a' -o -name 'state.json' -o -name 'selection.txt' \) | grep -q .; then
   echo "Unexpected audio or local settings in the app bundle." >&2
   exit 1
