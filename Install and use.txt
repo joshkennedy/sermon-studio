@@ -1,5 +1,15 @@
 Sermon Studio
 
+In short
+
+1. Drag Sermon Studio into Applications and open it. The models are already inside.
+2. Drop in a recording of your service, or press Command-L and paste a YouTube link.
+3. Check where the sermon starts and ends, then create the draft.
+4. Read the notes and fix what needs fixing.
+5. Publish to Castos, or leave Castos disconnected to prepare drafts only.
+
+The rest of this page has the details.
+
 Install once
 
 Use an Apple silicon Mac with macOS 15 or later. Allow 10 GB of free space for installation and processing. Open the disk image and drag Sermon Studio to Applications. Wait for the copy to finish, eject the disk image, then launch the app from Applications.
