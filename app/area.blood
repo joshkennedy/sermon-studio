@@ -1,0 +1,271 @@
+/// A small multi-line editor. The ui package has single-line fields and no multi-line one yet.
+/// Offsets are UTF-8 bytes and always sit between characters.
+namespace studio
+
+struct Snap { text: str, caret: u64 }
+
+struct Area {
+    text: str = ""
+    caret: u64 = 0
+    /// Where the selection began. Equal to `caret` when nothing is selected.
+    anchor: u64 = 0
+    /// Text an input method has not committed yet.
+    mark: str = ""
+    focused: bool = false
+    /// The pointer is down and dragging out a selection.
+    held: bool = false
+    past: Vec<Snap> = []
+    future: Vec<Snap> = []
+    typing: bool = false
+}
+
+enum AreaAct {
+    Focus(bool)
+    Place { at: u64, extend: bool, hold: bool = false }
+    Release
+    Pick { from: u64, to: u64 }
+    Insert(str)
+    Compose(str)
+    Erase { from: u64, to: u64 }
+    Copy, Cut, Paste, Undo, Redo
+}
+
+fn Area.of(text: str) -> Area { Area { text: text.clone(), caret: text.len, anchor: text.len } }
+fn Area.low(a: Area) -> u64 { std.num.min<u64>(a.caret, a.anchor) }
+fn Area.high(a: Area) -> u64 { std.num.max<u64>(a.caret, a.anchor) }
+fn Area.selected(a: Area) -> str { a.text[a.low()..a.high()].clone() }
+
+priv fn Area.remember(mut a: Area, typing: bool) {
+    if !(typing && a.typing) {
+        a.past.push(Snap { text: a.text.clone(), caret: a.caret })
+        if a.past.len() > 200 { let _ = try a.past.remove(0) }
+    }
+    a.typing = typing
+    a.future.clear()
+}
+
+/// Replaces `from..to` with `words` and leaves the caret after them.
+fn Area.replace(mut a: Area, from: u64, to: u64, words: str, typing: bool = false) {
+    a.remember(typing)
+    a.text = "${a.text[0..from]}$words${a.text[to..a.text.len]}"
+    a.caret = from + words.len
+    a.anchor = a.caret
+    a.mark = ""
+}
+
+/// True when the text changed.
+fn Area.apply(mut a: Area, act: AreaAct) -> bool {
+    match act {
+        .Focus(on) => { a.focused = on; a.mark = ""; a.typing = false; false }
+        .Release => { a.held = false; false }
+        .Place { at, extend, hold } => {
+            a.held = hold
+            a.caret = std.num.min<u64>(at, a.text.len)
+            if !extend { a.anchor = a.caret }
+            a.typing = false
+            false
+        }
+        .Pick { from, to } => { a.anchor = from; a.caret = to; a.typing = false; false }
+        .Insert(words) => {
+            let one = a.low() == a.high() && words.len <= 4 && !std.bytes.eq(words, "\n")
+            a.replace(a.low(), a.high(), words, one)
+            true
+        }
+        .Compose(words) => { a.mark = words.clone(); false }
+        .Erase { from, to } => { if from == to { false } else { a.replace(from, to, ""); true } }
+        .Undo => {
+            let old = a.past.pop() catch { _ => return false }
+            a.swap(old, false)
+            true
+        }
+        .Redo => {
+            let old = a.future.pop() catch { _ => return false }
+            a.swap(old, true)
+            true
+        }
+        .Copy | .Cut | .Paste => false
+    }
+}
+
+priv fn Area.swap(mut a: Area, old: Snap, forward: bool) {
+    let now = Snap { text: a.text.clone(), caret: a.caret }
+    a.text = old.text.clone()
+    if forward { a.past.push(move now) } else { a.future.push(move now) }
+    a.caret = std.num.min<u64>(old.caret, a.text.len)
+    a.anchor = a.caret
+    a.typing = false
+}
+
+@derive(Copy)
+struct Span { from: u64, to: u64 }
+
+/// Breaks `text` into lines no wider than `width`. A line's span leaves out its newline.
+fn wrap_lines(mut v: ui.View<Msg>, text: str, font: ui.Font, width: f32) -> Vec<Span> {
+    let lines: Vec<Span> = []
+    let (from, at, used): (u64, u64, f32) = (0, 0, 0.0)
+    while at < text.len {
+        if text.byte(at) == 10 {
+            lines.push(Span { from, to: at })
+            at += 1
+            from = at
+            used = 0.0
+            continue
+        }
+        // One word and the spaces after it move together.
+        let end = at
+        while end < text.len && text.byte(end) != 32 && text.byte(end) != 10 { end += 1 }
+        let word = v.measure_text(text[at..end], font)
+        if used > 0.0 && used + word > width {
+            lines.push(Span { from, to: at })
+            from = at
+            used = 0.0
+        }
+        let next = end
+        while next < text.len && text.byte(next) == 32 { next += 1 }
+        used += v.measure_text(text[at..next], font)
+        at = next
+    }
+    lines.push(Span { from, to: text.len })
+    lines
+}
+
+priv fn line_of(lines: Vec<Span>, at: u64) -> u64 {
+    let i = lines.len() - 1
+    while i > 0 && lines[i].from > at { i -= 1 }
+    i
+}
+
+/// The byte offset in `line` whose left edge is nearest to `x`.
+priv fn offset_at(mut v: ui.View<Msg>, text: str, line: Span, font: ui.Font, x: f32) -> u64 {
+    let (at, before): (u64, f32) = (line.from, 0.0)
+    while at < line.to {
+        let next = ui.next_utf8_cluster(text, at, line.to)
+        let edge = v.measure_text(text[line.from..next], font)
+        if (before + edge) * 0.5 > x { break }
+        before = edge
+        at = next
+    }
+    at
+}
+
+/// What a pointer or key event asks for, worked out while text can still be measured.
+priv fn answer(mut v: ui.View<Msg>, a: Area, lines: Vec<Span>, font: ui.Font, pitch: f32, ev: ui.InputEvent) -> Option<AreaAct> {
+    let row = std.num.min<u64>((std.num.max<f32>(ev.y, 0.0) / pitch).to_u64(), lines.len() - 1)
+    match ev.kind {
+        .Down { button, clicks } => {
+            if button != .Left { return .None }
+            let line = lines[row]
+            let at = offset_at(mut v, a.text, line, font, ev.x)
+            if clicks == 2 {
+                let (from, to) = ui.edit_run(a.text, 0, a.text.len, at)
+                return .Some(.Pick { from, to })
+            }
+            if clicks >= 3 { return .Some(.Pick { from: line.from, to: line.to }) }
+            .Some(.Place { at, extend: ev.mods.shift, hold: true })
+        }
+        .Up { .. } | .Cancel => .Some(.Release)
+        .Move => {
+            if !a.held { return .None }
+            let at = offset_at(mut v, a.text, lines[row], font, ev.x)
+            .Some(.Place { at, extend: true, hold: true })
+        }
+        .Focus => .Some(.Focus(true))
+        .Blur => .Some(.Focus(false))
+        .Text { text } => .Some(.Insert(text.clone()))
+        .Composing { text, .. } => .Some(.Compose(text.clone()))
+        .Key { key, .. } => key_act(mut v, a, lines, font, key, ev.mods)
+        _ => .None
+    }
+}
+
+priv fn key_act(mut v: ui.View<Msg>, a: Area, lines: Vec<Span>, font: ui.Font, key: ui.KeyIn, mods: ui.Mods) -> Option<AreaAct> {
+    let here = line_of(lines, a.caret)
+    match key {
+        .Enter => return .Some(.Insert("\n"))
+        .Space => if !mods.cmd && !mods.ctrl { return .Some(.Insert(" ")) }
+        .Up | .Down => {
+            if mods.cmd { return .Some(.Place { at: if key is .Up { 0 } else { a.text.len }, extend: mods.shift }) }
+            if key is .Up && here == 0 { return .Some(.Place { at: 0, extend: mods.shift }) }
+            if key is .Down && here + 1 == lines.len() { return .Some(.Place { at: a.text.len, extend: mods.shift }) }
+            let x = v.measure_text(a.text[lines[here].from..a.caret], font)
+            let to = lines[if key is .Up { here - 1 } else { here + 1 }]
+            return .Some(.Place { at: offset_at(mut v, a.text, to, font, x), extend: mods.shift })
+        }
+        _ => {}
+    }
+    match ui.edit_key(key, mods) {
+        .Pass => .None
+        .SelectAll => .Some(.Pick { from: 0, to: a.text.len })
+        .Copy => .Some(.Copy)
+        .Cut => .Some(.Cut)
+        .Paste => .Some(.Paste)
+        .Undo => .Some(.Undo)
+        .Redo => .Some(.Redo)
+        .Move { unit, right, extend } => {
+            if !extend && a.caret != a.anchor && unit is .Grapheme {
+                return .Some(.Place { at: if right { a.high() } else { a.low() }, extend: false })
+            }
+            .Some(.Place { at: a.reach(lines[here], unit, right), extend })
+        }
+        .Delete { unit, right } => {
+            if a.caret != a.anchor { return .Some(.Erase { from: a.low(), to: a.high() }) }
+            let to = a.reach(lines[here], unit, right)
+            .Some(.Erase { from: std.num.min<u64>(a.caret, to), to: std.num.max<u64>(a.caret, to) })
+        }
+    }
+}
+
+priv fn Area.reach(a: Area, line: Span, unit: ui.CaretUnit, right: bool) -> u64 {
+    match unit {
+        .Line => if right { line.to } else { line.from }
+        _ => ui.edit_step(a.text, 0, a.text.len, a.caret, right, unit)
+    }
+}
+
+/// Draws the editor `width` points wide and at least `least` tall, and answers its input.
+fn area(mut v: ui.View<Msg>, key: str, label: str, a: Area, field: Field, width: f32, least: f32, font: ui.Font, p: Palette) {
+    let pitch = font.line_height
+    let shown = if a.mark.len > 0 { "${a.text[0..a.caret]}${a.mark}${a.text[a.caret..a.text.len]}" } else { a.text.clone() }
+    let lines = wrap_lines(mut v, shown, font, width - 4.0)
+    let caret = a.caret + a.mark.len
+    let here = line_of(lines, caret)
+    let ink = v.style(ui.Style { font, color: .Some(p.ink) })
+    let glow = v.style(ui.Style { bg: .Some(p.ember.with_alpha(0.22)), radius: 3.0 })
+    let bar = v.style(ui.Style { bg: .Some(p.ember), radius: 1.0 })
+    v.col(key, ui.Box { w: .Fixed(width), h: .Hug, min_h: least }) { mut v =>
+        v.describe_label(label)
+        for i in 0..lines.len() {
+            let line = lines[i]
+            v.stack_ix(i, ui.Box { w: .Fill, h: .Fixed(pitch) }) { mut v =>
+                let lo = std.num.max<u64>(a.low(), line.from)
+                let hi = std.num.min<u64>(a.high(), line.to)
+                let more = a.high() > line.to && a.low() <= line.to && i + 1 < lines.len()
+                if a.caret != a.anchor && (lo < hi || more) {
+                    v.row("selection", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        let x = v.measure_text(shown[line.from..lo], font)
+                        let w = v.measure_text(shown[lo..std.num.max<u64>(lo, hi)], font) + (if more { 5.0 } else { 0.0 })
+                        gap_w(mut v, "in", x)
+                        v.rect("glow", ui.Box { style: glow, w: .Fixed(w), h: .Fill })
+                    }
+                }
+                v.text_box("t", shown[line.from..line.to], .Fill, .Fixed(pitch), ink)
+                if a.focused && a.caret == a.anchor && i == here {
+                    v.row("caret", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                        let x = v.measure_text(shown[line.from..caret], font)
+                        gap_w(mut v, "in", std.num.max<f32>(x - 0.5, 0.0))
+                        v.rect("bar", ui.Box { style: bar, w: .Fixed(1.5), h: .Fixed(pitch - 3.0) })
+                    }
+                }
+            }
+        }
+    }
+    if ui.engine.mark_input_last(mut v, ui.InputMask.all()) {
+        if ui.engine.take_input_event(mut v, ui.InputMask.all()) is .Some(ev) {
+            let reply: ui.Reply<Msg> = match answer(mut v, a, lines, font, pitch, ev) {
+                .Some(x) => .Send(.Edit { field, act: x })
+                .None => .Pass
+            }
+            ui.engine.record_input_reply(mut v, move reply)
+        }
+    }
+}

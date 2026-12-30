@@ -343,6 +343,15 @@ def draft(folder, state, update):
     update(title=title, description=description, stage="")
 
 
+DETAILS = (("speaker", "Speaker"), ("series", "Series"), ("passage", "Scripture"))
+
+
+def full_notes(state):
+    """The notes as listeners get them, with who spoke, the series and the passage at the end."""
+    details = [f"{name}: {state[key]}" for key, name in DETAILS if state.get(key)]
+    return "\n\n".join(part for part in (state["description"].strip(), "\n".join(details)) if part)
+
+
 def publish(folder, state, confirmation, update):
     day = date.fromisoformat(state["day"])
     archive = PODCAST / day.isoformat()
@@ -357,8 +366,8 @@ def publish(folder, state, confirmation, update):
     audio = folder / "sermon.mp3"
     sha = state["sha"]
     title = state["title"].strip()
-    description = state["description"].strip()
-    ready = bool(title and description and len(description) <= 4000 and sha and digest(audio) == sha)
+    description = full_notes(state)
+    ready = bool(title and state["description"].strip() and len(description) <= 4000 and sha and digest(audio) == sha)
     with (PODCAST / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         pending = archive / "Submitted.json"

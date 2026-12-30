@@ -1,0 +1,202 @@
+/// Starts the worker, opens the window and hands every event to `State.update`.
+namespace studio
+
+/// Pictures that live on the graphics card, and the files they came from.
+struct Art {
+    sky: ui.ImageId = ui.ImageId.none(), sky_size: ui.Size = ui.Size.new(0.0, 0.0)
+    sky_look: Look = .System, sky_cut: Cut = .Full
+    /// The theme has no landscape.
+    bare: bool = false
+    mark: ui.ImageId = ui.ImageId.none()
+    chips: [ui.ImageId; 8] = [ui.ImageId.none(); 8]
+    swatches: [ui.ImageId; 8] = [ui.ImageId.none(); 8]
+    cover: ui.ImageId = ui.ImageId.none(), cover_path: str = ""
+    show: ui.ImageId = ui.ImageId.none(), show_path: str = ""
+}
+
+/// The landscape no longer fits the theme, the screen or the window.
+priv fn Art.stale(a: Art, s: State) -> bool {
+    let (cut, h) = scenery(s)
+    let size = ui.Size.new(panel_w(s), h)
+    a.sky_look != s.look.shown(s.night) || a.sky_cut != cut || std.f32.abs(a.sky_size.w - size.w) > 4.0 || std.f32.abs(a.sky_size.h - size.h) > 4.0
+}
+
+/// Draws the landscape for what is on screen.
+priv fn Art.scene(mut a: Art, mut win: ui.Window, s: State) needs { ui.WindowHost } {
+    let (cut, h) = scenery(s)
+    a.sky_look = s.look.shown(s.night)
+    a.sky_cut = cut
+    a.sky_size = ui.Size.new(panel_w(s), h)
+    a.bare = !a.sky_look.scenic()
+    if a.bare { return }
+    let pic = paint(a.sky_look, cut, a.sky_size.w, h, 8, 5)
+    a.sky_size = ui.Size.new(pic.w.to_f32() / 2.0, pic.h.to_f32() / 2.0)
+    a.sky = win.replace_image(a.sky, pic.rgba[..], pic.w, pic.h)
+}
+
+/// Draws the app's mark and every theme in small, once.
+priv fn Art.miniatures(mut a: Art, mut win: ui.Window) needs { ui.WindowHost } {
+    let mark = emblem()
+    a.mark = win.replace_image(a.mark, mark.rgba[..], mark.w, mark.h)
+    for i in 0..8u64 {
+        let small = miniature(LOOKS[i], CHIP_W, CHIP_H)
+        a.chips[i] = win.replace_image(a.chips[i], small.rgba[..], small.w, small.h)
+        let large = miniature(LOOKS[i], SWATCH_W - 8.0, SWATCH_H - 8.0)
+        a.swatches[i] = win.replace_image(a.swatches[i], large.rgba[..], large.w, large.h)
+    }
+}
+
+const PICTURE: u64 = 480
+/// Shown in design pictures. It is never used to connect.
+priv const SAMPLE_LOGIN: str = "{\"id\":\"1000\",\"feed\":\"https://feeds.castos.com/sample\",\"token\":\"sample\"}"
+
+priv fn env(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+/// The command that starts the worker, as NUL-separated arguments. A release carries a frozen
+/// worker, and a development copy runs the script.
+priv fn worker_command() -> str needs { std.sys.Env, Native, std.sys.Fs } {
+    let given = env("STUDIO_WORKER")
+    if given.len > 0 { return command(given) }
+    let buf = [0u8; 4096]
+    let n = Native.resources(mut buf)
+    let home = std.text.from_utf8(buf[0..n.to_u64()].to_vec()) catch { _ => "" }
+    let frozen = "$home/Worker/Worker"
+    let _ = std.sys.Fs.stat(frozen) catch { _ => return command("$home/server.py") }
+    command(frozen)
+}
+
+priv fn command(path: str) -> str {
+    if path.ends_with(".py") { "/usr/bin/python3\0-B\0$path\0--pipe" } else { "$path\0--pipe" }
+}
+
+priv fn saved_login() -> str needs { ui.desktop.CredentialHost } {
+    let bytes = ui.desktop.CredentialHost.get(KEYCHAIN, KEYCHAIN_ACCOUNT) catch { _ => return "null" }
+    let record = std.json.decode_bytes<Record>(bytes[..]) catch { _ => return "null" }
+    std.json.encode<Record>(record)
+}
+
+fn window(mut v: ui.View<Msg>, s: State, art: Art) {
+    let p = s.look.shown(s.night).palette()
+    let back = v.style(ui.Style { bg: .Some(p.outer) })
+    v.stack("window", ui.Box { style: back, w: .Fill, h: .Fill }) { mut v =>
+        shell(mut v, s, art, p)
+        if s.theming { theme_menu(mut v, s, art, p) }
+        if s.doomed.len > 0 { deleting(mut v, s, p) }
+        if s.notice.len > 0 { toast(mut v, s, p) }
+        if s.doomed.len > 0 { return }
+        v.key(.Char { ch: 111 }, ui.Mods { cmd: true }, .Choose)
+        v.key(.Char { ch: 44 }, ui.Mods { cmd: true }, .Go(.Settings))
+        v.key(.Char { ch: 102 }, ui.Mods { cmd: true }, .Type(.Search))
+        v.key(.Char { ch: 115 }, ui.Mods { cmd: true }, .Save)
+    }
+}
+
+priv fn toast(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.primary), radius: 12.0, squircle: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.22 })
+    v.col("notice", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 28.0 } }) { mut v =>
+        v.row("toast", ui.Box { style: st, w: .Hug, h: .Hug, max_w: 640.0, align: .Center, gap: 10.0, pad: ui.Insets.xy(18.0, 12.0) }) { mut v =>
+            v.on_click(.HideNotice(s.notice_n))
+            v.describe_live_polite()
+            if s.notice_bad { symbol(mut v, "icon", "exclamationmark.circle", 14.0, p.on_primary) }
+            text(mut v, "words", s.notice, BODY, p.on_primary)
+        }
+    }
+}
+
+priv fn picture(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { _ => return [] }
+    if bytes.len() == PICTURE * PICTURE * 4 { bytes } else { [] }
+}
+
+/// Shows the picture at `path`, or nothing when there is none.
+priv fn upload(mut r: ui.app.Runner<ui.app.Main, Msg>, old: ui.ImageId, path: str) -> ui.ImageId needs { ui.WindowHost, std.sys.Fs } {
+    let rgba = if path.len > 0 { picture(path) } else { [] }
+    r.invalidate(ui.app.MAIN)
+    if rgba.len() == 0 { return ui.ImageId.none() }
+    let id = old
+    let _ = r.with_window(ui.app.MAIN) { mut win => id = win.replace_image(old, rgba[..], PICTURE, PICTURE) }
+    id
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, Native, std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemFs, ui.desktop.Host.Live, ui.desktop.CredentialHost.Live } {
+        let shot = env("STUDIO_SHOT")
+        let theme = env("STUDIO_THEME")
+        let s = State {}
+        s.platform = Native.platform_start()
+        s.night = Native.prefers_dark() != 0
+        s.worker = Native.worker_start(worker_command())
+        if s.worker < 0 { s.lost() }
+        s.ask(.Hello, "hello", ",\"castos\":${if shot.len > 0 { SAMPLE_LOGIN } else { saved_login() }}")
+        let still = Native.reduces_motion() != 0
+        s.still = still
+        let r = if shot.len > 0 { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
+        defer r.close()
+        let art = Art {}
+        let attached = false
+        let told: u64 = 0
+        let shoot = Shoot { path: shot.clone(), scene: env("STUDIO_SCENE"), key: env("STUDIO_KEY") }
+        while r.next(mut s,
+            { s, sh =>
+                sh.window_with(ui.app.MAIN, "Sermon Studio", ui.app.WindowSpec {
+                    kind: .Standard { initial_size: ui.Size.new(1280.0, 840.0), min: .Some(ui.Size.new(1234.0, 768.0)), toolbar: .Unified {} }
+                    theme: if s.look.shown(s.night).dark() { .Dark } else { .Light }
+                    motion: if still || shot.len > 0 { .Reduced } else { .Full }
+                    capacity: 8192
+                })
+                sh.on_change { info => .Sized { w: info.w, h: info.h } }
+                sh.on_quit(.Quit)
+                if s.platform >= 0 { sh.fd(s.platform, .Woke) }
+                if s.worker >= 0 { sh.fd(s.worker, .Worker) }
+                if s.player.playing { sh.every("tick", std.time.millis(40), .Tick) }
+                if s.unsaved { sh.every("save", std.time.millis(1200), .Autosave) }
+                if shot.len > 0 { sh.every("shot", std.time.millis(40), .HideNotice(0)) }
+            },
+            { _w, s, v => window(mut v, s, art) },
+            { s, move m, c =>
+                s.update(move m, mut c)
+                s.land(mut c)
+                s.night = Native.prefers_dark() != 0
+                if theme.len > 0 && s.greeted { s.look = look_named(theme) }
+                if s.notice_n != told {
+                    told = s.notice_n
+                    c.after(std.time.seconds(if s.notice_bad { 8 } else { 4 }), .HideNotice(told))
+                }
+            },
+        ) {
+            if !attached { Native.drop_attach(); attached = true }
+            if art.swatches[0].raw == 0 { r.with_window(ui.app.MAIN) { mut win => art.miniatures(mut win) } }
+            if art.stale(s) {
+                r.with_window(ui.app.MAIN) { mut win => art.scene(mut win, s) }
+                r.invalidate(ui.app.MAIN)
+            }
+            if !std.bytes.eq(art.cover_path, s.ep.cover) {
+                art.cover_path = s.ep.cover.clone()
+                art.cover = upload(mut r, art.cover, art.cover_path)
+            }
+            if !std.bytes.eq(art.show_path, s.media.cover.path) {
+                art.show_path = s.media.cover.path.clone()
+                art.show = upload(mut r, art.show, art.show_path)
+            }
+            if shot.len > 0 {
+                if shoot.step(mut s) {
+                    let _ = r.with_window(ui.app.MAIN) { mut win => let _ = win.screenshot(shot) }
+                    r.request_quit()
+                }
+                r.invalidate(ui.app.MAIN)
+            }
+            if s.copy_out.len > 0 {
+                let _ = r.with_window(ui.app.MAIN) { mut win => let _ = win.clipboard_write(s.copy_out) }
+                s.copy_out = ""
+            }
+            if s.paste_into is .Some(field) {
+                s.paste_into = .None
+                let words = ""
+                let _ = r.with_window(ui.app.MAIN) { mut win => words = win.clipboard_read() ?? "" }
+                if words.len > 0 { r.send(mut s, ui.app.MAIN, .Edit { field, act: .Insert(words.replace("\r\n", "\n").clone()) }) { s, move m, c => s.update(move m, mut c) } }
+            }
+        }
+        if s.worker >= 0 { Native.worker_stop(s.worker) }
+        0
+    }
+}

@@ -1,0 +1,105 @@
+/// One recording: what happens while it is being worked on, and the bar above the three steps.
+namespace studio
+
+const STAGES: [str; 5] = ["Read the recording", "Find the sermon", "Level the sound", "Transcribe", "Write the notes"]
+const DOING: [str; 5] = ["", "Finding the sermon", "Leveling the sound", "Transcribing the sermon", "Writing the notes"]
+
+/// Which of `STAGES` a worker message belongs to. Publishing has no steps of its own.
+fn stage_of(words: str) -> Option<u64> {
+    if words.contains("ublish") || words.contains("upload") || words.contains("feed") { return .None }
+    if words.contains("Finding") { return .Some(1) }
+    if words.contains("cut") || words.contains("audio levels") || words.contains("loudness") { return .Some(2) }
+    if words.contains("Transcribing") { return .Some(3) }
+    if words.contains("Writing") || words.contains("notes") { return .Some(4) }
+    .Some(0)
+}
+
+fn episode_action(mut v: ui.View<Msg>, s: State, p: Palette) {
+    if !s.loaded || s.ep.busy { return }
+    match s.step {
+        .Trim => {
+            if s.published() || s.ep.pending { return }
+            if !s.built() { button(mut v, "make", "Create draft", .Primary, p, .Build) }
+            else if s.edited() { button(mut v, "make", "Update draft", .Primary, p, .Build) }
+            else { button(mut v, "next", "Review notes", .Primary, p, .Continue) }
+        }
+        .Notes => {
+            if s.published() { return }
+            button(mut v, "next", "Review episode", .Primary, p, .Continue)
+        }
+        .Publish => {
+            if s.published() { button(mut v, "send", "Open episode", .Primary, p, .OpenLink) }
+            else if s.ep.pending { button(mut v, "send", "Check the feed", .Primary, p, .Verify) }
+            else {
+                let name = if s.host is .Castos { "Publish to Castos" } else if s.ep.exported.len > 0 { "Export again" } else { "Export files" }
+                button(mut v, "send", name, .Primary, p, .Publish, "", s.ready_to_publish())
+            }
+        }
+    }
+}
+
+fn episode(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    if s.ep.busy { working(mut v, s, p); return }
+    if !s.loaded { v.spacer("loading", .Fill, .Fill); return }
+    v.col("page", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: 14.0, bottom: 20.0 } }) { mut v =>
+        if s.ep.error.len > 0 && !s.ep.pending { problem(mut v, s, p) }
+        match s.step {
+            .Trim => trim(mut v, s, p)
+            .Notes => notes(mut v, s, p)
+            .Publish => publish(mut v, s, art, p)
+        }
+    }
+}
+
+priv fn problem(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.ember.with_alpha(if p.dark { 0.16 } else { 0.09 })), radius: CONTROL_RADIUS, squircle: true })
+    v.row("problem", ui.Box { style: st, w: .Fixed(PAGE_W), h: .Hug, min_h: 44.0, align: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 5.0) }) { mut v =>
+        symbol(mut v, "icon", "exclamationmark.circle", 14.0, p.ember)
+        text_fill(mut v, "words", s.ep.error, BODY, p.ink)
+        if !s.built() || s.edited() || s.title.len == 0 { button(mut v, "retry", "Try again", .Quiet, p, .Retry) }
+    }
+    gap_h(mut v, "after", 12.0)
+}
+
+/// What is happening to this recording, as a list that checks itself off.
+priv fn working(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let step = stage_of(s.ep.stage)
+    let head = if s.ep.stage.len == 0 { "Getting ready" } else { s.ep.stage.clone() }
+    if step is .Some(i) { if i > 0 { head = DOING[i].clone() } }
+    v.col("working", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { bottom: 54.0 } }) { mut v =>
+        let card = card_style(mut v, p)
+        v.col("card", ui.Box { style: card, w: .Fixed(420.0), h: .Hug, pad: ui.Insets.all(32.0) }) { mut v =>
+            text(mut v, "stage", head, TITLE, p.ink)
+            v.describe_live_polite()
+            gap_h(mut v, "g2", 6.0)
+            text_fill(mut v, "sub", if step is .Some(_) { "An hour of audio takes a few minutes. You can keep using your computer." } else { "Keep Sermon Studio open until this finishes." }, BODY, p.soft)
+            if step is .Some(now) {
+                gap_h(mut v, "g3", 20.0)
+                for i in 0..5u64 {
+                    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(34.0), gap: 12.0, align: .Center }) { mut v =>
+                        v.row("mark", ui.Box { w: .Fixed(18.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                            if i < now { symbol(mut v, "done", "checkmark", 11.0, p.soft) }
+                            else if i == now { turning(mut v, "turn", 14.0, s.still, p.ember) }
+                            else {
+                                let dot = v.style(ui.Style { bg: .Some(p.rest), corners: .Circle })
+                                v.rect("dot", ui.Box { style: dot, w: .Fixed(5.0), h: .Fixed(5.0) })
+                            }
+                        }
+                        text(mut v, "name", STAGES[i], if i == now { LABEL } else { ui.Font { face: 0, ..LABEL } }, if i == now { p.ink } else if i < now { p.soft } else { p.faint })
+                    }
+                }
+            }
+            if s.ep.canStop { gap_h(mut v, "g4", 20.0); wide_button(mut v, "stop", "Stop processing", .Plain, p, .Stop, true) }
+        }
+    }
+}
+
+/// An open ring that turns while work is going on. The graphics card turns it, so nothing is redrawn.
+priv fn turning(mut v: ui.View<Msg>, key: str, size: f32, still: bool, color: ui.Color) {
+    v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
+        let mid = ui.canvas.Pt.new(size / 2.0, size / 2.0)
+        let st = ui.canvas.StrokeStyle { width: 2.0, ink: color, caps: ui.CAP_ROUND, drift: .Spin { rad_per_s: if still { 0.0 } else { 4.5 } } }
+        c.arc(mid, size / 2.0 - 1.0, 0.0, 4.7, st)
+    }
+    v.decorative()
+}

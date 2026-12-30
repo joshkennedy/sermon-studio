@@ -1,0 +1,24 @@
+/// The interface to `native/`: worker process, dropped files, playback and appearance.
+namespace studio
+
+pub extern service Native {
+    fn worker_start(argv: [u8]) -> i32 = "studio_worker_start"
+    fn worker_read(fd: i32, mut out: [u8]) -> i64 = "studio_worker_read"
+    fn worker_write(fd: i32, data: [u8]) -> i32 = "studio_worker_write"
+    fn worker_stop(fd: i32) = "studio_worker_stop"
+    fn today() -> i64 = "studio_today"
+    fn resources(mut out: [u8]) -> i64 = "studio_resources"
+    fn platform_start() -> i32 = "studio_platform_start"
+    fn platform_drain(fd: i32) = "studio_platform_drain"
+    fn drop_attach() = "studio_drop_attach"
+    fn drop_hovering() -> i32 = "studio_drop_hovering"
+    fn drop_take(mut out: [u8]) -> i64 = "studio_drop_take"
+    fn prefers_dark() -> i32 = "studio_prefers_dark"
+    fn reduces_motion() -> i32 = "studio_reduces_motion"
+    fn audio_load(path: [u8]) -> i32 = "studio_audio_load"
+    fn audio_play() = "studio_audio_play"
+    fn audio_pause() = "studio_audio_pause"
+    fn audio_seek(ms: i64) = "studio_audio_seek"
+    fn audio_position() -> i64 = "studio_audio_position"
+    fn audio_playing() -> i32 = "studio_audio_playing"
+}

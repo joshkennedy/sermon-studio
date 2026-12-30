@@ -1,5 +1,41 @@
 # Sermon Studio
 
+Sermon Studio turns a church recording into a podcast episode: drop in a file or a YouTube link, trim it, add bumpers, check the notes it wrote, then publish to Castos or export files for any other host. Everything except downloading and publishing happens on your computer.
+
+There are two interfaces over one Python worker. The Swift app is described from "Getting started" on. The new editor in `app/` is written in [Blood](https://github.com/anomalyco/blood) with its native `ui` package, and is described next.
+
+## The new editor
+
+```sh
+./build-app.sh                                                     # a development copy, in build/editor/
+./build-app.sh "build/av-small/volume/Sermon Studio.app"           # the same editor around a packaged worker
+```
+
+Both interfaces open the same library, one at a time. The editor keeps its own Castos login in the keychain.
+
+| Key | Does |
+| --- | --- |
+| Command-O | Choose a recording |
+| Command-F | Search recordings |
+| Command-S | Save notes (they also save as you type) |
+| Command-, | Settings |
+| Space | Play or pause |
+| Left, Right | Move the focused edge or the playhead |
+| I, O | Start or end the episode at the playhead |
+| Escape | Go back |
+
+Speaker, series and scripture can be added beside the date on the Notes step. They close the published notes, name the artist and album of an exported MP3, and group recordings in the sidebar. Eight themes are at the foot of the sidebar and in Settings.
+
+Deleting a recording moves its folder to the system Trash. A published episode stays online.
+
+How it fits together:
+
+- `app/` holds the interface. `DESIGN.md` explains how it should look and behave.
+- `app/native/` holds the few things Blood does not offer yet: starting the worker, dropped files and audio playback. macOS has an implementation. `worker_none.c` and `platform_none.c` list what another platform has to provide.
+- `bridge.py` answers the interface over a private pipe, one JSON line per message (`server.py --pipe`). There is no port and no token, and a Castos login never appears in an argument, an address or a log.
+
+Check a change with `blood test` in `app/`, then the Python tests below. `tools/demo_library.py` makes a library of invented sermons for screenshots. Set `STUDIO_SHOT=out.png` and `STUDIO_SCENE=trim` to draw one screen to a file without opening a window.
+
 ## Getting started
 
 Use the [small installer](Install%20small%20edition.txt) on Apple silicon with macOS 15 or later. Sermon Studio checks this login for existing models before offering a download. Use **Models** in the sidebar to change either choice.
@@ -39,7 +75,7 @@ Use an Apple silicon Mac with macOS 15 or later, Xcode command line tools and uv
 
 The build downloads and verifies Blood 0.0.26, compiles the audio engine and generates the icon locally. All source and build inputs specific to Sermon Studio are in this repository. Build artifacts and local media are ignored.
 
-Run `/usr/bin/python3 -B -m unittest test_studio test_setup test_media test_preferences` after building. Tests use temporary files and mocked Castos responses. To test navigation after installing the small edition and downloading both models, run the following from the project folder.
+Run `/usr/bin/python3 -B -m unittest test_studio test_setup test_media test_preferences test_bridge` after building. Tests use temporary files and mocked Castos responses. To test navigation after installing the small edition and downloading both models, run the following from the project folder.
 
 ```sh
 /usr/bin/python3 -B check-av.py --navigation --small-models "$HOME/Library/Application Support/Sermon Studio/Models"

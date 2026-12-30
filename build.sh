@@ -19,7 +19,7 @@ app="$PWD/build/Sermon Studio Development.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
 (cd engine && "$blood" build sermon.detect --release --emit cdylib --emit-header ../build/studio.h -o "$resources/studio.dylib")
-cp studio.py local_models.py processing.py server.py podcast_media.py youtube.py castos.py weekly.py "$resources/"
+cp studio.py local_models.py processing.py server.py bridge.py podcast_media.py youtube.py castos.py weekly.py "$resources/"
 swift Icon.swift
 iconutil -c icns build/Studio.iconset -o "$resources/Studio.icns"
 cat > "$app/Contents/Info.plist" <<'PLIST'

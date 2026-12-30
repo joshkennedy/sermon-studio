@@ -1,0 +1,61 @@
+/// Waveforms. The worker stores one level (0 to 100) for every 25 ms of the recording.
+namespace studio
+
+const FRAME_MS: i64 = 25
+
+/// The level between two times, leaning toward the loudest moment so speech keeps its shape.
+fn level(wave: Vec<u8>, from: i64, to: i64) -> f32 {
+    let lo = std.num.clamp<i64>(from / FRAME_MS, 0, wave.len().to_i64()).to_u64()
+    let hi = std.num.clamp<i64>(to / FRAME_MS + 1, 0, wave.len().to_i64()).to_u64()
+    if lo >= hi { return 0.0 }
+    let (top, sum): (u64, u64) = (0, 0)
+    for i in lo..hi {
+        let x = wave[i].to_u64()
+        sum += x
+        if x > top { top = x }
+    }
+    (top.to_f32() * 0.55 + sum.to_f32() / (hi - lo).to_f32() * 0.45) / 100.0
+}
+
+/// One bar per `pitch` points. Audio inside `lo..hi` takes the dawn colors, the rest is quiet.
+fn wave_bars(mut v: ui.View<Msg>, key: str, wave: Vec<u8>, from: i64, to: i64, w: f32, h: f32, pitch: f32, lo: i64, hi: i64, p: Palette) {
+    let count = std.num.max<u64>((w / pitch).to_u64(), 1)
+    let span = (to - from).to_f32() / count.to_f32()
+    let quiet = v.style(ui.Style { bg: .Some(p.rest), corners: .Capsule })
+    let kept = std.num.max<i64>(hi - lo, 1).to_f32()
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center }) { mut v =>
+        v.decorative()
+        for i in 0..count {
+            let a = from + (span * i.to_f32()).to_i64()
+            let b = from + (span * (i + 1).to_f32()).to_i64()
+            let mid = (a + b) / 2
+            let tall = if a < 0 || b < 0 { 0.0 } else { level(wave, a, b) }
+            let st = if mid >= lo && mid < hi {
+                v.style(ui.Style { bg: .Some(p.dawn_at((mid - lo).to_f32() / kept)), corners: .Capsule })
+            } else { quiet }
+            v.row_ix(i, ui.Box { w: .Fixed(pitch), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                if tall > 0.0 { v.rect("bar", ui.Box { style: st, w: .Fixed(pitch * 0.6), h: .Fixed(std.num.max<f32>(tall * h, pitch * 0.6)) }) }
+            }
+        }
+    }
+}
+
+/// The small picture of a recording in the library.
+fn wave_thumb(mut v: ui.View<Msg>, key: str, row: Row, w: f32, h: f32, strength: f32, p: Palette) {
+    let count = row.bars.len()
+    let quiet = v.style(ui.Style { bg: .Some(p.paper.mix_srgb(p.rest, strength)), corners: .Capsule })
+    let pitch = if count > 0 { w / count.to_f32() } else { w }
+    let cut = row.end > row.start && row.duration > 0
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center }) { mut v =>
+        v.decorative()
+        for i in 0..count {
+            let at = ((i.to_f32() + 0.5) / count.to_f32() * row.duration.to_f32()).to_i64()
+            let st = if cut && at >= row.start && at < row.end {
+                v.style(ui.Style { bg: .Some(p.paper.mix_srgb(p.dawn_at((at - row.start).to_f32() / (row.end - row.start).to_f32()), strength)), corners: .Capsule })
+            } else { quiet }
+            v.row_ix(i, ui.Box { w: .Fixed(pitch), h: .Fill, align: .Center }) { mut v =>
+                v.rect("bar", ui.Box { style: st, w: .Fixed(1.8), h: .Fixed(std.num.max<f32>(row.bars[i].to_f32() / 100.0 * h, 1.8)) })
+            }
+        }
+    }
+}

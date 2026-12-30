@@ -1,0 +1,41 @@
+/// Opens one screen, waits for it to settle and saves a picture of it. Used for design review:
+/// `STUDIO_SHOT=out.png STUDIO_SCENE=trim STUDIO_KEY=3f studio`.
+namespace studio
+
+struct Shoot { path: str, scene: str, key: str, placed: bool = false, calm: u64 = 0 }
+
+/// True once the picture should be taken.
+fn Shoot.step(mut x: Shoot, mut s: State) -> bool needs { Native } {
+    if s.alive && s.sent.len() > 0 { x.calm = 0; return false }
+    if !x.placed {
+        x.placed = true
+        match x.scene {
+            "home" => {}
+            "drop" => s.hovering = true
+            "empty" => s.rows = []
+            "themes" => s.theming = true
+            "settings" => s.screen = .Settings
+            _ => for i in 0..s.rows.len() {
+                let id = s.rows[i].id.clone()
+                if id.starts_with(x.key) { s.show(id); break }
+            }
+        }
+        return false
+    }
+    if x.calm == 0 {
+        match x.scene {
+            "trim" => s.step = .Trim
+            "notes" => { s.step = .Notes; s.notes.focused = true }
+            "details" => { s.step = .Notes; s.landing = false; s.speaker = "M"; s.cursor = .Some(.Speaker); s.offering = .Some(.Speaker) }
+            "deleting" => { s.step = .Notes; s.landing = false; s.doomed = s.key.clone() }
+            "connect" => { s.screen = .Settings; s.castos = Castos {}; s.podcast = "12345"; s.cursor = .Some(.Podcast) }
+            "publish" => s.step = .Publish
+            "working" => { s.ep.busy = true; s.ep.canStop = true; s.ep.stage = "Balancing audio levels" }
+            _ => {}
+        }
+    }
+    // The picture shows someone typing a speaker, so the notes must not hold the cursor too.
+    if x.scene is "details" { s.notes.focused = false }
+    x.calm += 1
+    x.calm > 12
+}

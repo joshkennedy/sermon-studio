@@ -1,0 +1,245 @@
+/// Requests to the Python worker and what its replies change. See `bridge.py` for the messages.
+namespace studio
+
+@derive(std.Json)
+struct Head { id: u64 = 0, error: str = "", event: str = "" }
+@derive(std.Json)
+struct Made { id: str = "" }
+@derive(std.Json)
+struct HelloReply { ok: Hello = Hello {} }
+@derive(std.Json)
+struct RowsReply { ok: Vec<Row> = [] }
+@derive(std.Json)
+struct MadeReply { ok: Made = Made {} }
+@derive(std.Json)
+struct OpenedReply { ok: Opened = Opened {} }
+@derive(std.Json)
+struct EpisodeReply { ok: Episode = Episode {} }
+@derive(std.Json)
+struct MediaReply { ok: Media = Media {} }
+@derive(std.Json)
+struct NotesReply { ok: NoteSettings = NoteSettings {} }
+@derive(std.Json)
+struct ModelsReply { ok: Models = Models {} }
+@derive(std.Json)
+struct CastosReply { ok: Castos = Castos {} }
+@derive(std.Json)
+struct EpisodeEvent { episode: Episode = Episode {} }
+@derive(std.Json)
+struct ModelsEvent { models: Models = Models {} }
+
+fn quoted(text: str) -> str { std.json.encode<str>(text.clone()) }
+
+/// Sends one request. `more` holds extra fields, each written as `,"name":value`.
+fn State.ask(mut s: State, ask: Ask, op: str, more: str = "") needs { Native } {
+    s.asked += 1
+    s.sent.push(Sent { id: s.asked, ask })
+    if Native.worker_write(s.worker, "{\"id\":${s.asked},\"op\":\"$op\"$more}\n") < 0 { s.lost() }
+}
+
+fn State.lost(mut s: State) {
+    s.alive = false
+    s.say("The audio worker stopped. Quit Sermon Studio and open it again.", true)
+}
+
+fn State.say(mut s: State, words: str, bad: bool = false) {
+    s.notice = words.clone()
+    s.notice_bad = bad
+    s.notice_n += 1
+}
+
+/// Reads whatever has arrived and applies every complete line.
+fn State.receive(mut s: State) needs { Native, std.sys.Fs } {
+    let buf = [0u8; 16384]
+    while true {
+        let n = Native.worker_read(s.worker, mut buf)
+        if n < 0 {
+            Native.worker_stop(s.worker)
+            s.worker = -1
+            if s.alive { s.lost() }
+            break
+        }
+        if n == 0 { break }
+        s.inbox.append_move(buf[0..n.to_u64()].to_vec())
+    }
+    let from: u64 = 0
+    for i in 0..s.inbox.len() {
+        if s.inbox[i] == 10 {
+            let line: Vec<u8> = s.inbox[from..i].to_vec()
+            s.hear(line)
+            from = i + 1
+        }
+    }
+    if from > 0 { s.inbox = s.inbox[from..s.inbox.len()].to_vec() }
+}
+
+priv fn read<T: std.Json>(line: Vec<u8>) -> Option<T> {
+    .Some(std.json.decode_bytes<T>(line[..]) catch { _ => return .None })
+}
+
+priv fn State.hear(mut s: State, line: Vec<u8>) needs { Native, std.sys.Fs } {
+    let .Some(head) = read<Head>(line) else { return }
+    if std.bytes.eq(head.event, "episode") {
+        if read<EpisodeEvent>(line) is .Some(e) { s.progress(e.episode) }
+        return
+    }
+    if std.bytes.eq(head.event, "models") {
+        if read<ModelsEvent>(line) is .Some(e) { s.take_models(e.models) }
+        return
+    }
+    if std.bytes.eq(head.event, "fatal") {
+        s.alive = false
+        s.say(head.error, true)
+        return
+    }
+    let ask: Option<Ask> = .None
+    for i in 0..s.sent.len() {
+        if s.sent[i].id == head.id {
+            ask = .Some(s.sent[i].ask)
+            let _ = try s.sent.remove(i)
+            break
+        }
+    }
+    let .Some(what) = ask else { return }
+    if what is .Import { s.importing = false }
+    if head.error.len > 0 {
+        s.say(head.error, true)
+        if what is .Save { s.next = .None }
+        return
+    }
+    match what {
+        .Hello => if read<HelloReply>(line) is .Some(r) {
+            s.take_models(r.ok.models)
+            s.media = r.ok.media.clone()
+            s.take_notes(r.ok.notes)
+            s.castos = r.ok.castos.clone()
+            s.rows = r.ok.rows.clone()
+            s.look = look_named(r.ok.look)
+            s.greeted = true
+        }
+        .List => if read<RowsReply>(line) is .Some(r) { s.rows = r.ok.clone() }
+        .Delete => if read<RowsReply>(line) is .Some(r) { s.rows = r.ok.clone(); s.say("Moved to the Trash") }
+        .Import => if read<MadeReply>(line) is .Some(r) {
+            s.link = ""
+            s.show(r.ok.id)
+            s.fresh = true
+        }
+        .Open => if read<OpenedReply>(line) is .Some(r) { s.opened(r.ok) }
+        .Do | .Save | .Export => if read<EpisodeReply>(line) is .Some(r) {
+            if std.bytes.eq(r.ok.id, s.key) {
+                s.settle(r.ok)
+                if what is .Save { s.carry_on() }
+            }
+            if what is .Export { s.say("Exported. The folder has everything a podcast host needs.") }
+            s.ask(.List, "list")
+        }
+        .Media => if read<MediaReply>(line) is .Some(r) { s.media = r.ok.clone() }
+        .Notes => if read<NotesReply>(line) is .Some(r) { s.prefs = r.ok.clone() }
+        .Models => if read<ModelsReply>(line) is .Some(r) { s.take_models(r.ok) }
+        .Castos => if read<CastosReply>(line) is .Some(r) { s.castos = r.ok.clone() }
+        .Stop | .Look => {}
+    }
+}
+
+fn State.take_models(mut s: State, m: Models) {
+    s.models = m.clone()
+    if s.voice.len == 0 { s.voice = m.voice.clone() }
+    if s.writer.len == 0 { s.writer = m.writer.clone() }
+}
+
+fn State.take_notes(mut s: State, n: NoteSettings) {
+    s.prefs = n.clone()
+    s.guidance = Area.of(n.values.guidance)
+}
+
+/// Opens a recording. Its contents arrive in a later reply.
+fn State.show(mut s: State, key: str) needs { Native } {
+    Native.audio_load("")
+    s.player = Player {}
+    s.screen = .Episode
+    s.key = key.clone()
+    s.loaded = false
+    s.ep = Episode {}
+    for r in s.rows { if std.bytes.eq(r.id, key) { s.ep.title = r.title.clone(); s.ep.name = r.name.clone(); s.ep.day = r.day.clone() } }
+    s.title = ""
+    s.unsaved = false
+    s.grab = .None
+    s.lines = []
+    s.wave = []
+    s.fresh = false
+    s.sure = false
+    s.next = .None
+    s.ask(.Open, "open", ",\"key\":${quoted(key)}")
+}
+
+priv fn State.opened(mut s: State, o: Opened) needs { Native, std.sys.Fs } {
+    if !std.bytes.eq(o.episode.id, s.key) { return }
+    s.loaded = true
+    s.take_episode(o.episode)
+    s.spoken = o.transcript.clone()
+    s.finished = o.finished.clone()
+    s.wave = if o.wave.len > 0 { std.sys.Fs.read(o.wave) catch { _ => [] } } else { [] }
+    s.offsets = [0]
+    for i in 0..s.spoken.words.len { if s.spoken.words.byte(i) == 10 { s.offsets.push(i + 1) } }
+    s.lines = []
+    let count = s.spoken.lines.len()
+    for i in 0..count {
+        let from = s.spoken.lines[i]
+        let to = if i + 1 < count { s.spoken.lines[i + 1] } else { s.spoken.starts.len() }
+        if from >= to || to > s.spoken.ends.len() || to > s.offsets.len() { break }
+        let end = if to < s.offsets.len() { s.offsets[to] - 1 } else { s.spoken.words.len }
+        let start = s.spoken.starts[from]
+        let said = "${s.spoken.words[s.offsets[from]..end]}"
+        let text = said.replace("\n", " ")
+        s.lines.push(Line { start, end: s.spoken.ends[to - 1], stamp: clock(start), text: "$text" })
+    }
+    let row: u64 = 0
+    while row < s.lines.len() && s.lines[row].end < s.start { row += 1 }
+    s.script = ui.VList.from(s.lines.len(), 0, [ui.engine.height_units(LINE_H) for _ in s.lines], [false for _ in s.lines], script_view(s.height), 4.0 * LINE_H)
+    let _ = s.script.scroll_by(LINE_H * (row.to_f32() - 2.0))
+    s.step = if s.fresh && !s.ep.busy { .Trim } else if s.published() || s.ep.pending { .Publish } else if s.built() { .Notes } else { .Trim }
+    s.landing = s.step is .Notes
+    if !s.ep.busy { s.fresh = false }
+    s.host = if s.castos.connected { .Castos } else { .Files }
+}
+
+/// Everything in the episode, including what the editor shows in its fields.
+priv fn State.take_episode(mut s: State, e: Episode) {
+    s.ep = e.clone()
+    s.start = e.start
+    s.end = if e.start == 0 && e.end == 0 { e.duration } else { e.end }
+    s.intro = e.intro
+    s.outro = e.outro
+    s.title = e.title.clone()
+    s.day = e.day.clone()
+    s.speaker = e.speaker.clone()
+    s.series = e.series.clone()
+    s.passage = e.passage.clone()
+    s.offering = .None
+    s.notes = Area.of(e.description)
+    s.unsaved = false
+}
+
+/// The episode after a change was accepted. Text typed since then is kept.
+priv fn State.settle(mut s: State, e: Episode) {
+    let typing = s.unsaved
+    s.ep = e.clone()
+    if !typing && !std.bytes.eq(s.title, e.title) { s.title = e.title.clone() }
+}
+
+/// News about the recording being worked on.
+priv fn State.progress(mut s: State, e: Episode) needs { Native } {
+    for i in 0..s.rows.len() {
+        if std.bytes.eq(s.rows[i].id, e.id) {
+            s.rows[i].busy = e.busy
+            s.rows[i].stage = e.stage.clone()
+        }
+    }
+    let mine = s.screen is .Episode && std.bytes.eq(e.id, s.key)
+    if mine {
+        let was = s.ep.busy
+        s.ep = e.clone()
+        if was && !e.busy { s.ask(.Open, "open", ",\"key\":${quoted(s.key)}") }
+    }
+    if !e.busy { s.ask(.List, "list") }
+}

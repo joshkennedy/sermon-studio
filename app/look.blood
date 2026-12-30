@@ -1,0 +1,106 @@
+/// The themes. Each pairs a landscape with interface colors and with the ramp its audio is drawn
+/// in, so a waveform and the sky above it share one light.
+namespace studio
+
+/// `System` follows the computer: `FirstLight` by day and `Vespers` by night.
+@derive(Copy, Eq) enum Look { System, FirstLight, OliveGrove, Vespers, Ember, StillWaters, PlainLight, PlainDark }
+
+const LOOKS: [Look; 8] = [.System, .FirstLight, .OliveGrove, .Vespers, .Ember, .StillWaters, .PlainLight, .PlainDark]
+
+fn Look.id(l: Look) -> str {
+    match l {
+        .System => "system", .FirstLight => "first-light", .OliveGrove => "olive-grove", .Vespers => "vespers"
+        .Ember => "ember", .StillWaters => "still-waters", .PlainLight => "plain-light", .PlainDark => "plain-dark"
+    }
+}
+
+fn Look.name(l: Look) -> str {
+    match l {
+        .System => "Match system", .FirstLight => "First light", .OliveGrove => "Olive grove", .Vespers => "Vespers"
+        .Ember => "Ember", .StillWaters => "Still waters", .PlainLight => "Plain light", .PlainDark => "Plain dark"
+    }
+}
+
+/// The theme a saved or given name stands for. `light` and `dark` mean the two system themes.
+fn look_named(name: str) -> Look {
+    for l in LOOKS { if std.bytes.eq(l.id(), name) { return l } }
+    match name { "light" => .FirstLight, "dark" => .Vespers, _ => .System }
+}
+
+/// The theme on screen, with `System` settled.
+fn Look.shown(l: Look, night: bool) -> Look { if l is .System { if night { .Vespers } else { .FirstLight } } else { l } }
+
+fn Look.dark(l: Look) -> bool { l is .Vespers | .Ember | .StillWaters | .PlainDark }
+
+/// False for the two themes that carry no artwork.
+fn Look.scenic(l: Look) -> bool { !(l is .PlainLight | .PlainDark) }
+
+/// Interface colors.
+@derive(Copy)
+pub struct Palette {
+    dark: bool
+    /// The window around the panel.
+    outer: ui.Color
+    /// The panel every screen sits on.
+    paper: ui.Color
+    /// Boxes on the panel.
+    card: ui.Color
+    /// A row under the pointer.
+    hover: ui.Color
+    well: ui.Color
+    line: ui.Color
+    ink: ui.Color
+    soft: ui.Color
+    faint: ui.Color
+    /// Audio that is not in the episode.
+    rest: ui.Color
+    primary: ui.Color
+    primary_hover: ui.Color
+    on_primary: ui.Color
+    /// The playhead, the mark under a tab and anything that needs attention.
+    ember: ui.Color
+    /// Audio that is in the episode, from its start to its end.
+    dawn: [ui.Color; 4]
+}
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+priv fn day(ember: u32, dawn: [u32; 4]) -> Palette {
+    Palette {
+        dark: false
+        outer: rgb(0xF4F4F1), paper: rgb(0xFFFFFF), card: rgb(0xFFFFFF), hover: rgb(0xF6F6F4), well: rgb(0xEDEDEA), line: rgb(0xE4E4E0)
+        ink: rgb(0x16233A), soft: rgb(0x545E70), faint: rgb(0x697283), rest: rgb(0xCDD0D5)
+        primary: rgb(0x16263F), primary_hover: rgb(0x24385A), on_primary: rgb(0xFFFFFF)
+        ember: rgb(ember), dawn: [rgb(dawn[0]), rgb(dawn[1]), rgb(dawn[2]), rgb(dawn[3])]
+    }
+}
+
+priv fn night(ember: u32, dawn: [u32; 4]) -> Palette {
+    Palette {
+        dark: true
+        outer: rgb(0x0A0A0B), paper: rgb(0x131315), card: rgb(0x19191C), hover: rgb(0x1D1D20), well: rgb(0x26262A), line: rgb(0x2A2A2F)
+        ink: rgb(0xF2EFEA), soft: rgb(0xB6B2AC), faint: rgb(0x96928C), rest: rgb(0x46464D)
+        primary: rgb(0xF2EFEA), primary_hover: rgb(0xFFFFFF), on_primary: rgb(0x17171A)
+        ember: rgb(ember), dawn: [rgb(dawn[0]), rgb(dawn[1]), rgb(dawn[2]), rgb(dawn[3])]
+    }
+}
+
+/// Colors for a theme that is on screen.
+fn Look.palette(l: Look) -> Palette {
+    match l {
+        .OliveGrove => day(0x3F7A57, [0x2F5D47, 0x4F8663, 0x84A85C, 0xC9A63F])
+        .Vespers => night(0xE58FD6, [0x6C4AD0, 0xB04CCB, 0xF58ACD, 0xFFD0A8])
+        .Ember => night(0xF29A55, [0x4C7BD4, 0xA58AD4, 0xF09A5C, 0xFFD07A])
+        .StillWaters => night(0x5CCBB1, [0x247C86, 0x3FB39B, 0x86DEBF, 0xE3FFF0])
+        .PlainLight => day(0xB04E31, [0x16263F, 0x6E3A3C, 0xB04E31, 0xCB8748])
+        .PlainDark => night(0xE79A6B, [0x8C9483, 0xB5A98B, 0xE0BC8E, 0xF5E4D2])
+        _ => day(0xBE4A2B, [0xA83A2A, 0xDB5F38, 0xE98A3E, 0xE9A94A])
+    }
+}
+
+/// The color `at` (0 to 1) along the audio ramp.
+pub fn Palette.dawn_at(p: Palette, at: f32) -> ui.Color {
+    let x = std.num.clamp<f32>(at, 0.0, 1.0) * 3.0
+    let i = std.num.min<u64>(x.to_u64(), 2)
+    p.dawn[i].mix_srgb(p.dawn[i + 1], x - i.to_f32())
+}

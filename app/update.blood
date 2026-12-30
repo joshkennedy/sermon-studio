@@ -1,0 +1,406 @@
+/// What every click, key and reply does.
+namespace studio
+
+const KEYCHAIN: str = "app.sermonstudio.editor.castos"
+const KEYCHAIN_ACCOUNT: str = "podcast"
+const AUDIO: [str; 6] = ["mp3", "m4a", "wav", "flac", "aac", "mp4"]
+
+@derive(std.Json)
+struct Record { id: str = "", feed: str = "", token: str = "" }
+
+priv fn State.do_action(mut s: State, action: str, more: str = "") needs { Native } {
+    s.silence()
+    s.ask(.Do, "do", ",\"key\":${quoted(s.key)},\"action\":\"$action\",\"rev\":${s.ep.rev}$more")
+}
+
+priv fn State.waiting_for(s: State, ask: Ask) -> bool {
+    for x in s.sent { if x.ask == ask { return true } }
+    false
+}
+
+/// Saves the title, date, details and notes. One save at a time, so revisions stay in order.
+fn State.save(mut s: State) needs { Native } {
+    if !s.unsaved || !s.loaded || s.waiting_for(.Save) { return }
+    s.unsaved = false
+    let day = if s.day.len == 0 || day_number(s.day) is .Some(_) { s.day.clone() } else { s.ep.day.clone() }
+    s.ask(.Save, "do", ",\"key\":${quoted(s.key)},\"action\":\"save\",\"rev\":${s.ep.rev},\"day\":${quoted(day)},\"title\":${quoted(s.title)},\"speaker\":${quoted(s.speaker)},\"series\":${quoted(s.series)},\"passage\":${quoted(s.passage)},\"description\":${quoted(s.notes.text)}")
+}
+
+/// Does `todo` now, or as soon as the notes on screen are saved.
+priv fn State.after_save(mut s: State, todo: Todo) needs { Native } {
+    s.next = todo
+    if s.unsaved { s.save() }
+    if !s.waiting_for(.Save) { s.carry_on() }
+}
+
+fn State.carry_on(mut s: State) needs { Native } {
+    if s.next is .None { return }
+    if s.unsaved { s.save(); return }
+    let todo = s.next
+    s.next = .None
+    match todo {
+        .Build => s.do_action("edit", ",\"start\":${s.start},\"end\":${s.end},\"intro\":${s.intro},\"outro\":${s.outro},\"keepNotes\":${s.title.len > 0}")
+        .Rewrite => s.do_action("draft")
+        .Publish => s.do_action("publish", ",\"confirm\":\"PUBLISH\"")
+        .None => {}
+    }
+}
+
+fn State.silence(mut s: State) needs { Native } {
+    Native.audio_pause()
+    s.player.playing = false
+}
+
+/// Plays `path` from `at`, and stops at `until` when that is not zero.
+priv fn State.play(mut s: State, sound: Sound, path: str, at: i64, until: i64 = 0) needs { Native } {
+    if s.player.sound != sound {
+        if path.len == 0 || Native.audio_load(path) < 0 {
+            s.player = Player {}
+            s.say("That audio could not be played.", true)
+            return
+        }
+    }
+    Native.audio_seek(at)
+    Native.audio_play()
+    s.player = Player { sound, playing: true, at, until }
+}
+
+priv fn State.toggle(mut s: State) needs { Native } {
+    if s.screen != .Episode || !s.loaded || s.ep.busy { return }
+    if s.player.playing { s.silence(); return }
+    if s.step is .Publish {
+        let at = if s.player.sound is .Finished && s.player.at + 200 < s.ep.length { s.player.at } else { 0 }
+        s.play(.Finished, s.ep.audio, at)
+    } else {
+        s.play(.Service, s.ep.source, if s.player.sound is .Service { s.player.at } else { s.start })
+    }
+}
+
+priv fn State.jump(mut s: State, at: i64) needs { Native } {
+    let last = if s.player.sound is .Finished { s.ep.length } else { s.ep.duration }
+    s.player.at = std.num.clamp<i64>(at, 0, last)
+    s.player.until = 0
+    Native.audio_seek(s.player.at)
+}
+
+priv fn State.drag_wave(mut s: State, ev: ui.DragEvent) needs { Native } {
+    if s.step is .Publish {
+        if ev.kind is .Start { if !(s.player.sound is .Finished) { s.play(.Finished, s.ep.audio, 0) } }
+        s.jump((ev.ratio_x() * s.ep.length.to_f32()).to_i64())
+        return
+    }
+    let x = ev.x - ev.rect.x
+    let total = std.num.max<i64>(s.ep.duration, 1)
+    let at = std.num.clamp<i64>(((x - WAVE_IN) / WAVE_W * s.ep.duration.to_f32()).to_i64(), 0, s.ep.duration)
+    match ev.kind {
+        .Start => {
+            let (a, b) = (std.f32.abs(x - wave_x(s.start, total)), std.f32.abs(x - wave_x(s.end, total)))
+            let low = ev.y - ev.rect.y > WAVE_H
+            let near: f32 = if low { 34.0 } else { 11.0 }
+            s.grab = if a <= near && a <= b { .Trim(.Start) } else if b <= near { .Trim(.End) } else { .Seek }
+            if s.grab is .Trim(edge) { s.grab_from = (if edge is .Start { s.start } else { s.end }) - at; s.silence() }
+            else {
+                let on = s.player.playing && s.player.sound is .Service
+                s.play(.Service, s.ep.source, at)
+                if !on { s.silence() }
+            }
+        }
+        .Move => match s.grab {
+            .Trim(edge) => s.move_edge(edge, at + s.grab_from)
+            .Seek => s.jump(at)
+            _ => {}
+        }
+        .End => {
+            if s.grab is .Seek && s.player.sound is .Service { s.play(.Service, s.ep.source, at) }
+            s.grab = .None
+        }
+        .Cancel => s.grab = .None
+    }
+}
+
+priv fn pick(kind: Kind) -> Vec<str> { if kind is .Cover { ["jpg", "jpeg", "png"] } else { AUDIO.to_vec() } }
+priv fn kind_name(kind: Kind) -> str { match kind { .Intro => "intro", .Outro => "outro", .Cover => "cover" } }
+
+/// One file or folder from the system dialog, or nothing when it was cancelled.
+priv fn choose_path(opts: ui.desktop.OpenFileOptions) -> str needs { ui.desktop.Host } {
+    let picked = ui.desktop.open_files(opts) catch { _ => return "" }
+    if picked is .Some(list) { if list.len() > 0 { return list[0].clone() } }
+    ""
+}
+
+/// Starts work on a file path or a YouTube link.
+fn State.bring_in(mut s: State, what: str) needs { Native } {
+    let it = what.trim()
+    if it.len == 0 || s.importing { return }
+    if !s.models.usable { s.say("Download the two models first. They do the listening and writing.", true); return }
+    s.save()
+    s.importing = true
+    let link = it.starts_with("http://") || it.starts_with("https://") || it.starts_with("youtu")
+    if link { s.link = it.clone() }
+    s.ask(.Import, "import", if link { ",\"url\":${quoted(it)}" } else { ",\"path\":${quoted(it)}" })
+}
+
+priv fn State.save_style(mut s: State) needs { Native } {
+    let v = s.prefs.values
+    s.ask(.Notes, "notes", ",\"values\":${std.json.encode<NotePrefs>(v)}")
+}
+
+/// Takes what was typed in a field. The ones that belong to the episode are saved a moment later.
+priv fn State.type_in(mut s: State, into: Input, move value: str) needs { Native } {
+    match into {
+        .Search => { s.search = move value; if s.search.len > 0 && !(s.screen is .Home) { s.go(.Home) } }
+        .Link => s.link = move value
+        .Podcast => s.podcast = move value
+        .Feed => s.feed = move value
+        .Token => s.token = move value
+        .Title => { s.title = move value; s.unsaved = true }
+        .Day => { s.day = move value; s.unsaved = true }
+        .Speaker => { s.speaker = move value; s.unsaved = true }
+        .Series => { s.series = move value; s.unsaved = true }
+        .Passage => { s.passage = move value; s.unsaved = true }
+    }
+}
+
+priv fn State.go(mut s: State, screen: Screen) needs { Native } {
+    s.silence()
+    s.save()
+    if s.screen == screen { return }
+    s.from = s.screen
+    s.screen = screen
+    if screen is .Home { s.ask(.List, "list") }
+}
+
+fn State.update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { Native, std.sys.Fs, ui.desktop.Host, ui.desktop.CredentialHost } {
+    match m {
+        .Woke => {
+            Native.platform_drain(s.platform)
+            s.hovering = Native.drop_hovering() != 0 && s.screen is .Home
+            let buf = [0u8; 4096]
+            let n = Native.drop_take(mut buf)
+            if n > 0 {
+                let what = std.text.from_utf8(buf[0..n.to_u64()].to_vec()) catch { _ => "" }
+                if s.media_target(what) { return }
+                s.bring_in(what)
+            }
+            if s.player.playing && Native.audio_playing() == 0 { s.player.playing = false; s.player.at = 0 }
+        }
+        .Worker => { s.receive(); s.keep_login() }
+        .Tick => {
+            s.player.at = Native.audio_position()
+            if s.player.until > 0 && s.player.at >= s.player.until { s.silence() }
+            else if Native.audio_playing() == 0 { s.player.playing = false }
+        }
+        .Autosave => s.save()
+        .Sized { w, h } => {
+            s.width = w
+            s.height = h
+            s.script.view = ui.engine.height_units(script_view(h))
+        }
+        .Go(screen) => s.go(screen)
+        .OpenKey(key) => s.show(key)
+        .AskDelete(key) => {
+            s.doomed = move key
+            c.focus(ui.key("window").child("deleting").child("place").child("card").child("answer").child("keep"))
+        }
+        .KeepRecording => s.doomed = ""
+        .Delete => {
+            let key = std.mem.replace(mut s.doomed, "")
+            if key.len == 0 { return }
+            if std.bytes.eq(key, s.key) {
+                // Nothing on this screen can be saved anymore.
+                s.silence()
+                Native.audio_load("")
+                s.player = Player {}
+                s.unsaved = false
+                s.loaded = false
+                s.key = ""
+                s.screen = .Home
+            }
+            s.ask(.Delete, "delete", ",\"key\":${quoted(key)}")
+        }
+        .Back => {
+            s.silence()
+            s.save()
+            if s.screen is .Settings && s.from is .Episode { s.screen = .Episode }
+            else { s.screen = .Home; s.ask(.List, "list") }
+        }
+        .SetStep(step) => { s.silence(); s.save(); s.step = step; s.sure = false; s.dating = false; s.landing = step is .Notes }
+        .Continue => { s.silence(); s.save(); s.step = if s.step is .Trim { .Notes } else { .Publish }; s.sure = false; s.landing = s.step is .Notes }
+        .SetSearch(x) => s.type_in(.Search, move x)
+        .Type(x) => if x is .Search { c.focus(ui.key("window").child("all").child("side").child("search").child("words")) }
+            else if x is .Link { c.focus(spot(["home", "page", "in", "welcome", "ways", "link", "words"])) }
+        .SetShelf(x) => s.shelf = x
+        .SetLook(x) => { s.look = x; s.ask(.Look, "look", ",\"look\":\"${x.id()}\"") }
+        .ShowThemes(on) => s.theming = on
+        .EditDay(on) => {
+            s.dating = on
+            if on { c.focus(spot(["page", "notes", "cards", "write", "form", "when", "day", "frame", "words"])) }
+        }
+        .UseLink => { let x = s.link.clone(); s.bring_in(x) }
+        .Choose => {
+            let path = choose_path(ui.desktop.OpenFileOptions { prompt: .Some("Start"), allowed_extensions: AUDIO.to_vec() })
+            s.bring_in(path)
+        }
+        .DragWave(ev) => s.drag_wave(ev)
+        .DragTape { edge, ev, width } => {
+            if ev.kind is .Start {
+                s.grab = .Tape(edge)
+                s.grab_from = if edge is .Start { s.start } else { s.end }
+                s.silence()
+            }
+            if s.grab == .Tape(edge) && !(ev.kind is .Cancel) { s.move_edge(edge, s.grab_from - (ev.dx * (2 * TAPE_MS).to_f32() / width).to_i64()) }
+            if ev.kind is .End | .Cancel { s.grab = .None }
+        }
+        .Nudge { edge, by } => s.move_edge(edge, (if edge is .Start { s.start } else { s.end }) + by)
+        .SetEdge { edge, at } => s.move_edge(edge, at)
+        .MarkHere(edge) => if s.player.sound is .Service && !s.published() { s.move_edge(edge, s.player.at) }
+        .Play => s.toggle()
+        .PlayEdge(edge) => {
+            if s.player.playing { s.silence(); return }
+            if edge is .Start { s.play(.Service, s.ep.source, s.start, s.start + 6000) }
+            else { s.play(.Service, s.ep.source, std.num.max<i64>(s.end - 6000, 0), s.end) }
+        }
+        .Skip(by) => {
+            if s.screen != .Episode || s.player.sound is .None { return }
+            s.jump(s.player.at + by)
+        }
+        .SeekTo(at) => s.play(.Service, s.ep.source, at)
+        .Scroll(dy) => { let _ = s.script.scroll_by(dy) }
+        .PlayBumper(kind) => {
+            if s.player.playing { s.silence(); return }
+            let path = if kind is .Intro { s.media.intro.path.clone() } else { s.media.outro.path.clone() }
+            s.play(.Bumper(kind), path, 0)
+        }
+        .UseIntro => s.intro = !s.intro
+        .UseOutro => s.outro = !s.outro
+        .Build => s.after_save(.Build)
+        .Retry => {
+            if s.built() && !s.edited() { s.after_save(.Rewrite) }
+            else if s.ep.duration == 0 || (s.ep.start == 0 && s.ep.end == 0 && !s.edited()) { s.fresh = true; s.do_action("scan") }
+            else { s.after_save(.Build) }
+        }
+        .Rewrite => if s.sure { s.sure = false; s.unsaved = false; s.after_save(.Rewrite) } else { s.sure = true }
+        .KeepNotes => s.sure = false
+        .Stop => s.ask(.Stop, "stop", ",\"key\":${quoted(s.key)}")
+        .Typed { into, value } => s.type_in(into, move value)
+        .Entered(x) => { s.cursor = .Some(x); s.offering = if x is .Speaker | .Series { .Some(x) } else { .None } }
+        .Left(x) => {
+            if s.cursor == .Some(x) { s.cursor = .None }
+            if x is .Day { s.dating = false }
+            // Late, so a press on a suggestion lands before the list goes away.
+            if s.offering == .Some(x) { c.after(std.time.millis(180), .Withdraw(x)) }
+        }
+        .Withdraw(x) => if s.offering == .Some(x) && s.cursor != .Some(x) { s.offering = .None }
+        .PickEarlier { into, value } => { s.type_in(into, move value); s.offering = .None }
+        .ShiftDay(by) => {
+            // With no date yet, start from the most recent Sunday.
+            s.day = match day_number(s.day) {
+                .Some(n) => day_text(n + by)
+                .None => { let today = Native.today(); day_text(today - (today + 4) % 7) }
+            }
+            s.unsaved = true
+        }
+        .Edit { field, act } => s.edit(field, move act)
+        .Save => s.save()
+        .SetHost(h) => s.host = h
+        .Publish => {
+            if !s.ready_to_publish() { return }
+            if s.host is .Castos { s.after_save(.Publish); return }
+            s.save()
+            let folder = choose_path(ui.desktop.OpenFileOptions { prompt: .Some("Export here"), can_choose_files: false, can_choose_directories: true })
+            if folder.len > 0 { s.ask(.Export, "export", ",\"key\":${quoted(s.key)},\"folder\":${quoted(folder)}") }
+        }
+        .Verify => s.do_action("verify")
+        .Reveal => ui.desktop.reveal_file(s.ep.exported) catch { _ => s.say("That folder has moved since it was exported.", true) }
+        .OpenLink => ui.desktop.open_url(s.ep.link) catch { _ => s.say("The link could not be opened.", true) }
+        .CopyLink => { s.copy_out = s.ep.link.clone(); s.say("Link copied") }
+        .PickMedia(kind) => {
+            let path = choose_path(ui.desktop.OpenFileOptions { prompt: .Some("Use"), allowed_extensions: pick(kind) })
+            if path.len > 0 { s.media_change(kind, "upload", ",\"path\":${quoted(path)}") }
+        }
+        .DropMedia(kind) => s.media_change(kind, "remove")
+        .UseMedia(kind) => {
+            let on = if kind is .Intro { s.media.intro.enabled } else { s.media.outro.enabled }
+            s.media_change(kind, if on { "disable" } else { "enable" })
+        }
+        .SetLength(i) => { s.prefs.values.length = ["brief", "standard", "detailed"][i].clone(); s.save_style() }
+        .SetScripture(i) => { s.prefs.values.scripture = ["none", "chapters", "verses"][i].clone(); s.save_style() }
+        .ResetGuidance => {
+            s.guidance = Area.of(s.prefs.defaults.guidance)
+            s.prefs.values.guidance = s.guidance.text.clone()
+            s.save_style()
+        }
+        .PickVoice(x) => s.voice = move x
+        .PickWriter(x) => s.writer = move x
+        .Download => {
+            s.ask(.Models, "models", ",\"action\":\"download\",\"voice\":${quoted(s.voice)},\"writer\":${quoted(s.writer)}")
+        }
+        .PauseDownload => s.ask(.Models, "models", ",\"action\":\"pause\"")
+        .Connect => {
+            let record = Record { id: s.podcast.trim(), feed: s.feed.trim(), token: s.token.trim() }
+            s.login = std.json.encode<Record>(record)
+            s.ask(.Castos, "castos", ",\"castos\":${s.login}")
+        }
+        .Disconnect => {
+            ui.desktop.CredentialHost.delete(KEYCHAIN, KEYCHAIN_ACCOUNT) catch {
+                ui.desktop.CredentialError.NotFound => {}
+                _ => { s.say("The saved login could not be removed. Delete “$KEYCHAIN” in Keychain Access.", true) }
+            }
+            s.ask(.Castos, "castos", ",\"castos\":null")
+        }
+        .HideNotice(n) => if n == s.notice_n { s.notice = "" }
+        .Quit => { s.save(); c.quit() }
+    }
+}
+
+/// Stores a login once the worker has accepted it, so a mistyped one is never kept.
+priv fn State.keep_login(mut s: State) needs { ui.desktop.CredentialHost } {
+    if s.login.len == 0 || s.waiting_for(.Castos) { return }
+    if s.castos.connected {
+        ui.desktop.CredentialHost.set(KEYCHAIN, KEYCHAIN_ACCOUNT, std.bytes.of_str(s.login)[..]) catch { _ => s.say("Connected for now, but the login could not be saved to your keychain.", true) }
+        s.token = ""
+    }
+    s.login = ""
+}
+
+priv fn State.media_change(mut s: State, kind: Kind, action: str, more: str = "") needs { Native } {
+    s.silence()
+    s.player = Player {}
+    s.ask(.Media, "media", ",\"kind\":\"${kind_name(kind)}\",\"action\":\"$action\"$more")
+}
+
+/// A picture dropped on Settings is new cover art. Anywhere else it is a slip, and changes nothing.
+priv fn State.media_target(mut s: State, path: str) -> bool needs { Native } {
+    let low = path.lower()
+    if !(low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png")) || low.starts_with("http") { return false }
+    if s.screen is .Settings { s.media_change(.Cover, "upload", ",\"path\":${quoted(path)}") }
+    else { s.say("That’s a picture. Drop a recording here, or drop cover art on Settings.", true) }
+    true
+}
+
+/// Puts the cursor in the notes when someone arrives at them.
+fn State.land(mut s: State, mut c: ui.Cmds<Msg>) {
+    if !s.landing || !s.loaded || s.ep.busy { return }
+    s.landing = false
+    if s.screen is .Episode && s.step is .Notes && !s.published() && !s.ep.pending {
+        c.focus(spot(["page", "notes", "cards", "write", "box", "body", "text"]))
+    }
+}
+
+fn State.edit(mut s: State, field: Field, move act: AreaAct) needs { Native } {
+    let a = if field is .Notes { s.notes.clone() } else { s.guidance.clone() }
+    if act is .Copy | .Cut { if a.low() < a.high() { s.copy_out = a.selected() } }
+    if act is .Paste { s.paste_into = .Some(field) }
+    let leaving = act is .Focus(on) && !on
+    let changed = if act is .Cut { a.apply(.Erase { from: a.low(), to: a.high() }) } else { a.apply(act) }
+    match field {
+        .Notes => { s.notes = move a; if changed { s.unsaved = true } }
+        .Guidance => {
+            s.guidance = move a
+            if leaving && !std.bytes.eq(s.guidance.text, s.prefs.values.guidance) {
+                s.prefs.values.guidance = s.guidance.text.clone()
+                s.save_style()
+            }
+        }
+    }
+}

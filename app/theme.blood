@@ -1,0 +1,227 @@
+/// Colors, type and the handful of controls every screen shares. See DESIGN.md.
+namespace studio
+
+// Type. One family, two weights. Sizes: 32, 22, 15, 14, 13 and 12.
+const DISPLAY: ui.Font = ui.Font { size_pt: 32.0, face: 2, line_height: 38.0 }
+const TITLE: ui.Font = ui.Font { size_pt: 22.0, face: 2, line_height: 28.0 }
+const HEADING: ui.Font = ui.Font { size_pt: 15.0, face: 2, line_height: 20.0, tabular_digits: true }
+const BODY: ui.Font = ui.Font { size_pt: 14.0, face: 0, line_height: 21.0 }
+/// Notes, where someone reads and edits for a while.
+const WRITING: ui.Font = ui.Font { size_pt: 15.0, face: 0, line_height: 24.0 }
+const LABEL: ui.Font = ui.Font { size_pt: 13.0, face: 1, line_height: 18.0, tabular_digits: true }
+const SMALL: ui.Font = ui.Font { size_pt: 12.0, face: 0, line_height: 17.0, tabular_digits: true }
+
+const CARD_RADIUS: f32 = 14.0
+const CONTROL_RADIUS: f32 = 9.0
+const CONTROL_H: f32 = 34.0
+/// Where words begin inside a field.
+const FIELD_IN: f32 = 12.0
+const FIELD_GAP: f32 = 12.0
+/// Between one line of fields and the next.
+const FORM_GAP: f32 = 14.0
+/// The line that names a field.
+const NAME_H: f32 = 23.0
+
+
+fn text(mut v: ui.View<Msg>, key: str, words: str, font: ui.Font, color: ui.Color) {
+    let st = v.style(ui.Style { font, color: .Some(color) })
+    v.text(key, words, st)
+}
+
+/// Text that fills its box, for alignment and wrapping.
+fn text_fill(mut v: ui.View<Msg>, key: str, words: str, font: ui.Font, color: ui.Color, align: ui.TextAlign = .Left) {
+    let st = v.style(ui.Style { font: ui.Font { align, ..font }, color: .Some(color) })
+    v.text_box(key, words, .Fill, .Hug, st)
+}
+
+fn gap_w(mut v: ui.View<Msg>, key: str, pt: f32) { v.spacer(key, .Fixed(pt), .Fixed(1.0)) }
+fn gap_h(mut v: ui.View<Msg>, key: str, pt: f32) { v.spacer(key, .Fixed(1.0), .Fixed(pt)) }
+fn push(mut v: ui.View<Msg>, key: str) { v.spacer(key, .Fill, .Fixed(1.0)) }
+
+fn hairline(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.line) })
+    v.rect(key, ui.Box { style: st, w: .Fill, h: .Fixed(1.0) })
+}
+
+fn card_style(mut v: ui.View<Msg>, p: Palette, clip: bool = true) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(p.card), border: .Some(p.line), border_w: 1.0, radius: CARD_RADIUS, squircle: true, clip_children: clip })
+}
+
+/// Softens the lower edge of a list, so a line cut in half reads as "there is more".
+/// Goes last in a stack over the list. `solid` hides that much more under it, for rows with controls.
+fn fade(mut v: ui.View<Msg>, key: str, color: ui.Color, solid: f32 = 0.0) {
+    let st = v.style(ui.Style { gradient: .Some(ui.Gradient { from: color.with_alpha(0.0), to: color, vertical: true }) })
+    v.col(key, ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets.all(1.0) }) { mut v =>
+        v.rect("shade", ui.Box { style: st, w: .Fill, h: .Fixed(44.0) })
+        if solid > 0.0 { let flat = v.style(ui.Style { bg: .Some(color), radius: CARD_RADIUS - 1.0, squircle: true }); v.rect("flat", ui.Box { style: flat, w: .Fill, h: .Fixed(solid) }) }
+    }
+}
+
+fn symbol(mut v: ui.View<Msg>, key: str, name: str, pt: f32, color: ui.Color) {
+    v.system_symbol(key, name, pt + 6.0, pt, 1, .Color(color))
+}
+
+@derive(Copy, Eq)
+enum Tone { Primary, Plain, Quiet }
+
+/// A labelled button, with an optional symbol before the label.
+fn button(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, p: Palette, move msg: Msg, icon: str = "", enabled: bool = true) {
+    any_button(mut v, key, label, tone, p, move msg, icon, enabled, .Hug)
+}
+
+/// A button as wide as what holds it.
+fn wide_button(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, p: Palette, move msg: Msg, enabled: bool) {
+    any_button(mut v, key, label, tone, p, move msg, "", enabled, .Fill)
+}
+
+priv fn any_button(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, p: Palette, move msg: Msg, icon: str, enabled: bool, w: ui.Sizing) {
+    let (bg, hover, ink, edge) = if !enabled { (p.well, p.well, p.faint, p.line) } else { match tone {
+        .Primary => (p.primary, p.primary_hover, p.on_primary, p.primary)
+        .Plain => (p.card, p.well, p.ink, edge(p))
+        .Quiet => (ui.Color.clear(), p.well, p.ink, ui.Color.clear())
+    } }
+    let st = v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(hover), pressed_bg: .Some(hover)
+        border: .Some(edge), border_w: if tone is .Plain { 1.0 } else { 0.0 }
+        corners: .Capsule
+    })
+    v.row(key, ui.Box { style: st, w, h: .Fixed(CONTROL_H), gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets.xy(if tone is .Quiet { 12.0 } else { 16.0 }, 0.0) }) { mut v =>
+        if enabled { v.on_click(move msg) }
+        v.describe_label(label)
+        if icon.len > 0 { symbol(mut v, "icon", icon, 12.0, ink) }
+        text(mut v, "label", label, LABEL, ink)
+    }
+}
+
+/// A short label inside a row or a field.
+fn small_button(mut v: ui.View<Msg>, key: str, label: str, p: Palette, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.well), pressed_bg: .Some(p.well), border: .Some(edge(p)), border_w: 1.0, radius: 6.0, squircle: true })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        text(mut v, "t", label, ui.Font { face: 1, ..SMALL }, p.ink)
+    }
+}
+
+fn icon_button(mut v: ui.View<Msg>, key: str, name: str, label: str, pt: f32, p: Palette, move msg: Msg, size: f32 = 34.0, over_art: bool = false) {
+    // Over artwork it needs a face of its own, like the button beside it.
+    let st = if over_art { v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.well), pressed_bg: .Some(p.well), border: .Some(edge(p)), border_w: 1.0, corners: .Circle }) }
+        else { v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.well), pressed_bg: .Some(p.well), radius: CONTROL_RADIUS, squircle: true }) }
+    v.stack(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        let id = v.scope_id()
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => symbol(mut v, "icon", name, pt, p.ink) }
+        hint(mut v, label, size, v.hover_within(id), p)
+    }
+}
+
+/// The name of an icon, under it, once the pointer has rested there. The spring is the wait.
+priv fn hint(mut v: ui.View<Msg>, words: str, size: f32, over: bool, p: Palette) {
+    let rested = v.spring("rested", if over { 1.0 } else { 0.0 }, motion.REFLOW)
+    if !over || rested < 0.999 { return }
+    let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.ink), radius: 7.0, squircle: true, fade_enter: true })
+    let wide = v.measure_text(words, SMALL) + 18.0
+    v.col("hint", ui.Box { w: .Fixed(size), h: .Fixed(size + 32.0), align: .Center, justify: .End }) { mut v =>
+        v.decorative()
+        v.row("chip", ui.Box { style: st, w: .Fixed(wide), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v => text(mut v, "t", words, SMALL, p.outer) }
+    }
+}
+
+fn switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, p: Palette, move msg: Msg, shown: bool = true) {
+    let at = v.spring(key, if on { 1.0 } else { 0.0 }, motion.SNAP)
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(CONTROL_H), gap: 9.0, align: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe_switch(on)
+        v.describe_label(label)
+        let track = v.style(ui.Style { bg: .Some(p.rest.mix_srgb(p.primary, at)), corners: .Capsule })
+        v.row("track", ui.Box { style: track, w: .Fixed(34.0), h: .Fixed(20.0), align: .Center }) { mut v =>
+            gap_w(mut v, "in", 2.0 + 14.0 * at)
+            let knob = v.style(ui.Style { bg: .Some(if p.dark && on { p.on_primary } else { rgb(0xFFFFFF) }), corners: .Circle })
+            v.rect("knob", ui.Box { style: knob, w: .Fixed(16.0), h: .Fixed(16.0) })
+        }
+        if shown { text(mut v, "label", label, LABEL, p.ink) }
+    }
+}
+
+/// A row of choices where exactly one is on.
+fn segments(mut v: ui.View<Msg>, key: str, names: [str], on: u64, enabled: [bool], w: f32, p: Palette, pick: |u64| -> Msg) {
+    let track = v.style(ui.Style { bg: .Some(p.well), radius: CONTROL_RADIUS, squircle: true })
+    let at = v.spring(key, on.to_f32(), motion.SNAP)
+    v.stack(key, ui.Box { style: track, w: .Fixed(w * names.len.to_f32() + 6.0), h: .Fixed(CONTROL_H) }) { mut v =>
+        let thumb = v.style(ui.Style {
+            bg: .Some(if p.dark { rgb(0x3A3B41) } else { p.card }), radius: CONTROL_RADIUS - 2.0, squircle: true
+            shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.12
+        })
+        v.row("place", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            gap_w(mut v, "in", 3.0 + w * at)
+            v.rect("thumb", ui.Box { style: thumb, w: .Fixed(w), h: .Fixed(CONTROL_H - 6.0) })
+        }
+        v.row("names", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
+            for i in 0..names.len {
+                v.row_ix(i, ui.Box { w: .Fixed(w), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    if enabled[i] { v.on_click(pick(i)) }
+                    v.describe_radio(i == on)
+                    v.describe_label(names[i])
+                    text(mut v, "name", names[i], LABEL, if i == on { p.ink } else if enabled[i] { p.soft } else { p.faint })
+                }
+            }
+        }
+    }
+}
+
+/// The edge of anything outlined that can be pressed or typed in.
+fn edge(p: Palette) -> ui.Color { p.line.mix_srgb(p.faint, 0.4) }
+
+/// The frame around every field, darker while the field has the cursor.
+fn frame_style(mut v: ui.View<Msg>, on: bool, p: Palette, clip: bool = false) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(p.card), border: .Some(if on { p.ink } else { edge(p) }), hover_border: .Some(if on { p.ink } else { p.faint }), border_w: if on { 1.5 } else { 1.0 }
+        radius: CONTROL_RADIUS, squircle: true, clip_children: clip
+    })
+}
+
+/// What a field is for, above it.
+fn field_name(mut v: ui.View<Msg>, name: str, optional: bool, p: Palette) {
+    v.row("name", ui.Box { w: .Fill, h: .Fixed(NAME_H), gap: 6.0 }) { mut v =>
+        text(mut v, "t", name, LABEL, p.ink)
+        if optional { text(mut v, "optional", "Optional", ui.Font { line_height: 18.0, ..SMALL }, p.faint) }
+    }
+}
+
+/// A field with its name above it.
+fn named_input(mut v: ui.View<Msg>, s: State, which: Input, example: str, w: ui.Sizing, p: Palette, optional: bool = false) {
+    v.col(which.key(), ui.Box { w, h: .Hug }) { mut v =>
+        field_name(mut v, which.name(), optional, p)
+        input(mut v, s, which, "frame", example, .Fill, p) { mut _v => }
+    }
+}
+
+/// The one field every screen uses. `example` shows while it is empty, `tail` draws at its end.
+/// A field without a name above it shows a symbol instead.
+fn input(mut v: ui.View<Msg>, s: State, which: Input, key: str, example: str, w: ui.Sizing, p: Palette, icon: str = "", tail: |mut ui.View<Msg>| -> ()) {
+    let frame = frame_style(mut v, s.cursor == .Some(which), p)
+    v.row(key, ui.Box { style: frame, w, h: .Fixed(CONTROL_H), align: .Center, pad: ui.Insets { left: FIELD_IN - 4.0, right: 4.0 } }) { mut v =>
+        if icon.len > 0 {
+            v.row("icon", ui.Box { w: .Fixed(20.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(.Type(which))
+                v.decorative()
+                symbol(mut v, "symbol", icon, 12.0, p.faint)
+            }
+        }
+        let value = s.typed(which)
+        let color = if value.len == 0 { p.faint } else if which is .Day && day_number(value) is .None { p.ember } else { p.ink }
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: BODY, color: .Some(color), caret_ink: .Some(p.ember), pad: ui.Insets.xy(4.0, 0.0) })
+        v.field("words", example, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move next => .Typed { into: which, value: move next } }
+        v.describe_label(which.name())
+        if which is .Link { v.on_key(.Enter, ui.Mods {}, .UseLink) }
+        if which is .Token && s.can_connect() { v.on_key(.Enter, ui.Mods {}, .Connect) }
+        v.on_input_masked(ui.InputMask.of(.Key).with(.Focus).with(.Blur)) { move ev => match ev.kind {
+            .Key { key: .Escape, .. } => if which is .Search { .Send(.SetSearch("")) } else { .Pass }
+            .Focus => .Send(.Entered(which))
+            .Blur => .Send(.Left(which))
+            _ => .Pass
+        } }
+        tail(mut v)
+    }
+}

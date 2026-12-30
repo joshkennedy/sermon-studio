@@ -1,0 +1,259 @@
+/// The artwork behind each theme: a small landscape set in square dots. It is drawn from numbers
+/// when it is needed, at the size it is shown, so the app carries no pictures.
+namespace studio
+
+/// How much of the landscape a place shows. `Full` fills the panel, `Band` sits behind the head
+/// of the first screen and `Strip` behind the bar of the others. `Head` is a strip that also
+/// steps back around the button of a recording. All but the first thin out toward the bottom and
+/// toward the words on the left.
+@derive(Copy, Eq) enum Cut { Full, Band, Strip, Head }
+
+/// Straight-alpha sRGB pixels, `w` by `h` of them.
+struct Picture { w: u64, h: u64, rgba: Vec<u8> }
+
+/// The small themes in the sidebar and in Settings, in points.
+const CHIP_W: f32 = 42.0
+const CHIP_H: f32 = 30.0
+const SWATCH_W: f32 = 146.0
+const SWATCH_H: f32 = 78.0
+/// The app's mark in the sidebar.
+const MARK_PT: f32 = 26.0
+
+/// The height the landscapes were composed at. Distances in them shrink with the picture.
+const SKY_FULL: f32 = 790.0
+const SKY_BAND: f32 = 296.0
+const SKY_STRIP: f32 = 128.0
+
+@derive(Copy)
+priv struct Ink { r: f32, g: f32, b: f32 }
+
+/// One dot: whether it is drawn, in what color and how strongly.
+@derive(Copy)
+priv struct Dot { on: bool, ink: Ink, alpha: f32 }
+
+/// Where a dot is: `u` and `v` run 0 to 1 across the picture, `th` is its place in the dither.
+@derive(Copy)
+priv struct Spot { u: f32, v: f32, th: f32, w: f32, h: f32, k: f32, cell: f32, cut: Cut }
+
+@derive(Copy)
+priv struct Hill { base: f32, amp: f32, freq: f32, phase: f32, ink: u32, top: f32, low: f32, depth: f32 }
+
+priv const CORAL: [Hill; 3] = [
+    Hill { base: 0.60, amp: 0.055, freq: 5.2, phase: 0.4, ink: 0xF3B48E, top: 0.62, low: 0.16, depth: 120.0 },
+    Hill { base: 0.72, amp: 0.05, freq: 6.4, phase: 2.3, ink: 0xEE9A6C, top: 0.70, low: 0.18, depth: 110.0 },
+    Hill { base: 0.86, amp: 0.05, freq: 4.1, phase: 4.4, ink: 0xE4764A, top: 0.85, low: 0.22, depth: 130.0 },
+]
+priv const GROVE: [Hill; 3] = [
+    Hill { base: 0.58, amp: 0.05, freq: 4.3, phase: 1.4, ink: 0xB9CFAF, top: 0.62, low: 0.16, depth: 120.0 },
+    Hill { base: 0.71, amp: 0.055, freq: 5.6, phase: 3.6, ink: 0x8DB08C, top: 0.72, low: 0.18, depth: 110.0 },
+    Hill { base: 0.86, amp: 0.045, freq: 4.8, phase: 0.2, ink: 0x5B8A6C, top: 0.88, low: 0.22, depth: 130.0 },
+]
+
+priv fn ink(hex: u32) -> Ink { Ink { r: (hex >> 16 & 255).to_f32(), g: (hex >> 8 & 255).to_f32(), b: (hex & 255).to_f32() } }
+
+priv fn Ink.toward(a: Ink, b: Ink, t: f32) -> Ink {
+    Ink { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t }
+}
+
+priv fn unit(x: f32) -> f32 { std.num.clamp<f32>(x, 0.0, 1.0) }
+
+priv fn ease(a: f32, b: f32, x: f32) -> f32 {
+    let t = unit((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn wave_at(x: f32) -> f32 { std.f32.sin(x) }
+priv fn decay(x: f32) -> f32 { std.f32.exp(-x) }
+priv fn raised(x: f32, by: f32) -> f32 { if x <= 0.0 { 0.0 } else { std.f32.pow(x, by) } }
+
+/// The threshold for a dot in an 8 by 8 ordered dither, between 0 and 1.
+priv fn threshold(x: u64, y: u64) -> f32 {
+    let (n, a, b): (u64, u64, u64) = (0, x % 8, y % 8)
+    for i in 0..3u64 {
+        let (p, q) = (a >> i & 1, b >> i & 1)
+        n = n * 4 + ((p ^ q) * 2 + q)
+    }
+    (n.to_f32() + 0.5) / 64.0
+}
+
+/// A step of a color ramp. The dither decides between neighbors, so steps meet in a checker.
+priv fn step_of(stops: [u32], at: f32, th: f32) -> Ink {
+    let last = (stops.len - 1).to_f32()
+    ink(stops[std.num.clamp<f32>(unit(at) * last + (th - 0.5) * 0.9 + 0.5, 0.0, last).to_u64()])
+}
+
+/// How much of the art a place lets through. Words sit on the left and the list below.
+priv fn quiet(s: Spot) -> f32 {
+    match s.cut {
+        .Full => 1.0
+        .Band => (1.0 - ease(0.42, 0.86, s.v)) * ease(0.46, 0.74, s.u)
+        .Strip => (1.0 - ease(0.36, 0.82, s.v)) * ease(0.40, 0.80, s.u)
+        .Head => {
+            let right = s.w - std.num.max<f32>((s.w - PAGE_W) / 2.0, 16.0)
+            let (dx, dy) = (std.f32.abs(s.u * s.w - right + 68.0) - 62.0, std.f32.abs(s.v * s.h - BAR_H / 2.0 - 2.0))
+            let off = std.f32.hypot(std.num.max<f32>(dx, 0.0), dy) - 17.0
+            (1.0 - ease(0.36, 0.82, s.v)) * ease(0.40, 0.80, s.u) * ease(-2.0, 36.0, off)
+        }
+    }
+}
+
+/// The edge of the world at first or last light, `from` the left side `to` the right.
+priv fn horizon(s: Spot, sky: [u32], core: u32, ground: [u32], from: f32, to: f32, bow: f32) -> Dot {
+    let (u, th) = (s.u, s.th)
+    let line = from + (to - from) * u - bow * 4.0 * u * (1.0 - u) + 0.012 * wave_at(u * 9.0 + 1.0) + 0.006 * wave_at(u * 23.0)
+    let d = (s.v - line) * s.h / s.k
+    let off = std.f32.abs(d)
+    let light = if d < 0.0 { 0.90 * decay(off / 34.0) + 0.62 * decay(off / 250.0) } else { 0.95 * decay(off / 10.0) + 0.36 * decay(off / 110.0) }
+    let bright = light * (0.78 + 0.22 * wave_at(u * 3.1 + 0.4)) * quiet(s)
+    let base = if d < 0.0 { step_of(sky, raised(off / 420.0, 0.62), th) } else { step_of(ground, raised(off / 190.0, 0.7), th) }
+    let hot = decay(std.f32.abs(d + 4.0) / 8.0)
+    Dot { on: raised(bright, 0.6) > th * 0.9, ink: base.toward(ink(core), hot), alpha: unit(bright * 1.35 + 0.10) }
+}
+
+/// Three ridges with a sun behind them.
+priv fn hills(s: Spot, layers: [Hill; 3], sun_x: f32, sun_y: f32, sun_r: f32, sun: u32) -> Dot {
+    let (u, v, th) = (s.u, s.v, s.th)
+    let up: f32 = match s.cut { .Full => 0.0, .Band => -0.16, .Strip | .Head => -0.22 }
+    let clear = quiet(s)
+    let r = sun_r * s.k
+    // A clear ring keeps the disc apart from its glow.
+    let ring = std.num.max<f32>(5.0 * s.k, s.cell * 1.3)
+    let d = std.f32.hypot((u - sun_x) * s.w, (v - sun_y - up) * s.h)
+    let glow = if d < r { 1.0 } else if d < r + ring { 0.0 } else { 0.55 * decay((d - r - ring) / (74.0 * s.k)) }
+    let dot = Dot { on: glow * clear > th, ink: ink(sun), alpha: 1.0 }
+    for i in 0..3u64 {
+        let l = layers[i]
+        let ridge = l.base + up + l.amp * (0.55 * wave_at(u * l.freq + l.phase) + 0.28 * wave_at(u * l.freq * 2.3 + l.phase * 1.7) + 0.12 * wave_at(u * l.freq * 5.1 + l.phase * 0.6)) + 0.006 * wave_at(u * 60.0 + l.phase)
+        let q = (v - ridge) * s.h
+        if q < 0.0 { continue }
+        let shade = 0.45 + 0.55 * (0.5 + 0.5 * wave_at(u * l.freq * 1.6 + l.phase * 2.2))
+        let full = if q < s.cell * 1.2 { 1.0 } else { l.low + (l.top - l.low) * decay(q / (l.depth * s.k)) * shade }
+        dot.on = full * clear > th
+        dot.ink = ink(l.ink)
+    }
+    dot
+}
+
+/// A moon setting into calm water.
+priv fn water(s: Spot, sky: [u32], sea: [u32], core: u32) -> Dot {
+    let (u, v, th, k) = (s.u, s.v, s.th, s.k)
+    let level: f32 = match s.cut { .Full => 0.46, .Band => 0.50, .Strip | .Head => 0.52 }
+    let r = 86.0 * k
+    let across = (u - 0.76) * s.w
+    let below = (v - level) * s.h
+    let d = std.f32.hypot(across, below)
+    let away = std.num.max<f32>(d - r, 0.0)
+    if below < 0.0 {
+        let disc = d < r
+        let bright = (if disc { 1.0 } else { 0.66 * decay(away / (150.0 * k)) + 0.18 * decay(-below / 70.0 / k) }) * quiet(s)
+        let base = if disc { ink(core) } else { step_of(sky, raised(away / 300.0 / k, 0.7), th) }
+        return Dot { on: raised(bright, 0.7) > th, ink: base, alpha: unit(bright * 1.25 + 0.16) }
+    }
+    let deep = unit(below / k / 430.0)
+    let ripple = wave_at(raised(deep, 0.6) * 62.0 + wave_at(u * 14.0 + deep * 9.0) * 1.3)
+    let reach = across / k / (70.0 + deep * 330.0)
+    let glint = decay(reach * reach) * (0.55 + 0.45 * ripple) * (1.0 - 0.55 * deep)
+    let bright = (0.9 * glint + 0.22 * unit(ripple) * (1.0 - deep * 0.6)) * quiet(s)
+    Dot { on: raised(bright, 0.7) > th, ink: step_of(sea, 1.0 - unit(glint * 1.2), th), alpha: unit(bright * 1.25 + 0.16) }
+}
+
+priv fn dot_of(look: Look, s: Spot) -> Dot {
+    match look {
+        .FirstLight => hills(s, CORAL, 0.74, 0.50, 92.0, 0xF0A24E)
+        .OliveGrove => hills(s, GROVE, 0.80, 0.47, 70.0, 0xE3B94F)
+        .Vespers => {
+            let (from, to): (f32, f32) = match s.cut { .Full => (0.80, 0.42), .Band => (1.15, 0.22), .Strip | .Head => (1.5, 0.42) }
+            horizon(s, [0xF58ACD, 0xB04CCB, 0x6440C4, 0x3236A0, 0x253066], 0xFFE9C9, [0xD8703A, 0x8C2F35, 0x4A1F33], from, to, 0.05)
+        }
+        .Ember => {
+            let (from, to): (f32, f32) = match s.cut { .Full => (0.40, 0.86), .Band => (-0.90, 1.0), .Strip | .Head => (-1.1, 1.05) }
+            horizon(s, [0xF2A7A0, 0x9478CC, 0x426CC2, 0x285698, 0x20406A], 0xFFD98A, [0xF08A2C, 0xA84A1A, 0x54231A], from, to, 0.04)
+        }
+        .StillWaters => water(s, [0xBFF3DC, 0x4FBFA6, 0x1F7A7C, 0x1B4A5C], [0xD8FFE9, 0x54C9AE, 0x247C86, 0x1C4658], 0xEFFFF4)
+        _ => Dot { on: false, ink: ink(0), alpha: 0.0 }
+    }
+}
+
+/// Draws a landscape `w` by `h` points at two pixels a point. Every dot fills `dot` of a
+/// `cell`-pixel square.
+fn paint(look: Look, cut: Cut, w: f32, h: f32, cell: u64, dot: u64) -> Picture {
+    let (cols, rows) = ((w * 2.0).to_u64() / cell, (h * 2.0).to_u64() / cell)
+    let (wide, high) = (cols * cell, rows * cell)
+    let rgba = Vec.filled<u8>(wide * high * 4, 0)
+    // Small pictures keep more light than their size gives them, or nothing would show.
+    let k: f32 = match cut { .Full => h / SKY_FULL * (if h < 100.0 { 1.7 } else { 1.0 }), .Band => 0.62, .Strip | .Head => 0.35 }
+    let edge = (cell - dot) / 2
+    for y in 0..rows {
+        for x in 0..cols {
+            let d = dot_of(look, Spot {
+                u: x.to_f32() / cols.to_f32(), v: y.to_f32() / rows.to_f32(), th: threshold(x, y)
+                w, h, k, cell: cell.to_f32() / 2.0, cut
+            })
+            if !d.on { continue }
+            let (r, g, b, a) = (d.ink.r.to_u8(), d.ink.g.to_u8(), d.ink.b.to_u8(), (d.alpha * 255.0).to_u8())
+            for j in 0..dot {
+                let at = ((y * cell + edge + j) * wide + x * cell + edge) * 4
+                for i in 0..dot {
+                    rgba[at + i * 4] = r
+                    rgba[at + i * 4 + 1] = g
+                    rgba[at + i * 4 + 2] = b
+                    rgba[at + i * 4 + 3] = a
+                }
+            }
+        }
+    }
+    Picture { w: wide, h: high, rgba }
+}
+
+/// A theme at the size of a button, on its own background. `System` is half day and half night.
+fn miniature(look: Look, w: f32, h: f32) -> Picture {
+    let left = plate(look.shown(false), w, h)
+    if !(look is .System) { return left }
+    let right = plate(look.shown(true), w, h)
+    for y in 0..left.h { for x in left.w / 2..left.w { for i in 0..4u64 {
+        let at = (y * left.w + x) * 4 + i
+        left.rgba[at] = right.rgba[at]
+    } } }
+    left
+}
+
+priv fn plate(look: Look, w: f32, h: f32) -> Picture {
+    let out = paint(look, .Full, w, h, 4, 3)
+    let back: f32 = if look.dark() { 19.0 } else { 255.0 }
+    for i in 0..out.w * out.h {
+        let a = out.rgba[i * 4 + 3].to_f32() / 255.0
+        for c in 0..3u64 { out.rgba[i * 4 + c] = (out.rgba[i * 4 + c].to_f32() * a + back * (1.0 - a)).to_u8() }
+        out.rgba[i * 4 + 3] = 255
+    }
+    out
+}
+
+/// The app's mark: an open book drawn from two groups of sound levels, over the vespers sky.
+/// `Icon.swift` draws the same thing larger.
+fn emblem() -> Picture {
+    let px: u64 = 52
+    let rgba = Vec.filled<u8>(px * px * 4, 0)
+    // The levels of a page, from the spine out: how tall each is and how far it lifts.
+    let tall: [u64; 4] = [20, 27, 25, 22]
+    let lift: [u64; 4] = [0, 3, 5, 6]
+    for y in 0..px {
+        for x in 0..px {
+            // Distance outside a square with 12-pixel corners.
+            let (dx, dy) = (std.f32.abs(x.to_f32() - 25.5) - 14.0, std.f32.abs(y.to_f32() - 25.5) - 14.0)
+            let out = std.f32.hypot(std.num.max<f32>(dx, 0.0), std.num.max<f32>(dy, 0.0)) - 12.0
+            let base = step_of([0x15132E, 0x2B2A78, 0x5B3CC0, 0xA948CC, 0xF07FC6, 0xFFC08A], std.f32.pow((y.to_f32() + 0.5) / 52.0, 1.15) * 1.06, threshold(x, y))
+            let spine = if x >= 26 { x - 26 } else { 25 - x }
+            if spine >= 1 && spine < 21 && (spine - 1) % 5 < 3 {
+                let i = (spine - 1) / 5
+                let foot = 39 - lift[i]
+                if y >= foot - tall[i] && y < foot { base = ink(0xFFF6EA) }
+            }
+            let at = (y * px + x) * 4
+            rgba[at] = base.r.to_u8()
+            rgba[at + 1] = base.g.to_u8()
+            rgba[at + 2] = base.b.to_u8()
+            rgba[at + 3] = (unit(0.5 - out) * 255.0).to_u8()
+        }
+    }
+    Picture { w: px, h: px, rgba }
+}

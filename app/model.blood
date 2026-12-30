@@ -1,0 +1,392 @@
+/// What the worker says, and what the window remembers.
+namespace studio
+
+@derive(std.Json)
+struct Row {
+    id: str = "", name: str = "", title: str = "", day: str = "", stage: str = "", error: str = ""
+    speaker: str = "", series: str = ""
+    link: str = "", exported: str = "", sha: str = ""
+    length: i64 = 0, duration: i64 = 0, start: i64 = 0, end: i64 = 0
+    busy: bool = false, pending: bool = false, bars: Vec<u64> = []
+}
+
+@derive(std.Json)
+struct Episode {
+    id: str = "", name: str = "", title: str = "", description: str = "", day: str = "", stage: str = ""
+    speaker: str = "", series: str = "", passage: str = ""
+    error: str = "", link: str = "", exported: str = "", sha: str = "", source: str = "", audio: str = "", cover: str = ""
+    start: i64 = 0, end: i64 = 0, duration: i64 = 0, length: i64 = 0, rev: i64 = 0, loudness: f64 = 0.0
+    intro: bool = false, outro: bool = false, busy: bool = false, canStop: bool = false, pending: bool = false
+    confident: bool = false
+}
+
+/// Timed words. `words` holds one word per line so times stay in two plain lists.
+@derive(std.Json)
+struct Spoken { words: str = "", starts: Vec<i64> = [], ends: Vec<i64> = [], lines: Vec<u64> = [] }
+
+@derive(std.Json)
+struct Opened { episode: Episode = Episode {}, wave: str = "", transcript: Spoken = Spoken {}, finished: str = "" }
+
+@derive(std.Json)
+struct Clip { available: bool = false, enabled: bool = false, name: str = "", path: str = "", length: i64 = 0 }
+@derive(std.Json)
+struct Media { intro: Clip = Clip {}, outro: Clip = Clip {}, cover: Clip = Clip {} }
+
+@derive(std.Json)
+struct Choice { id: str = "", label: str = "" }
+@derive(std.Json)
+struct Models {
+    phase: str = "", message: str = "", voice: str = "", writer: str = ""
+    voices: Vec<Choice> = [], writers: Vec<Choice> = []
+    usable: bool = true
+    speech: i64 = 0, notes: i64 = 0, speechSize: i64 = 1, notesSize: i64 = 1
+}
+
+@derive(std.Json)
+struct NotePrefs { length: str = "detailed", scripture: str = "chapters", guidance: str = "" }
+@derive(std.Json)
+struct NoteSettings { values: NotePrefs = NotePrefs {}, defaults: NotePrefs = NotePrefs {} }
+@derive(std.Json)
+struct Castos { connected: bool = false, podcast: str = "", feed: str = "" }
+@derive(std.Json)
+struct Hello {
+    models: Models = Models {}, media: Media = Media {}, notes: NoteSettings = NoteSettings {}
+    castos: Castos = Castos {}, rows: Vec<Row> = [], look: str = ""
+}
+
+/// One line of the transcript, ready to draw.
+struct Line { start: i64, end: i64, stamp: str, text: str }
+
+@derive(Copy, Eq) enum Screen { Home, Episode, Settings }
+@derive(Copy, Eq) enum Step { Trim, Notes, Publish }
+@derive(Copy, Eq) enum Edge { Start, End }
+@derive(Copy, Eq) enum Host { Castos, Files }
+@derive(Copy, Eq) enum Kind { Intro, Outro, Cover }
+@derive(Copy, Eq) enum Grab { None, Seek, Trim(Edge), Tape(Edge) }
+/// What is loaded in the player.
+@derive(Copy, Eq) enum Sound { None, Service, Finished, Bumper(Kind) }
+/// What a reply from the worker is for.
+@derive(Copy, Eq) enum Ask { Hello, List, Import, Open, Do, Save, Stop, Media, Notes, Models, Castos, Export, Look, Delete }
+
+@derive(Copy, Eq) enum Todo { None, Build, Rewrite, Publish }
+
+@derive(Copy)
+struct Sent { id: u64, ask: Ask }
+
+@derive(Copy)
+struct Player { sound: Sound = .None, playing: bool = false, at: i64 = 0, until: i64 = 0 }
+
+struct State {
+    look: Look = .System
+    /// The computer is set to a dark appearance.
+    night: bool = false
+    /// The sidebar shows every theme.
+    theming: bool = false
+    /// The worker has said what is in the library.
+    greeted: bool = false
+    worker: i32 = -1
+    platform: i32 = -1
+    alive: bool = true
+    hovering: bool = false
+    asked: u64 = 0
+    sent: Vec<Sent> = []
+    inbox: Vec<u8> = []
+    notice: str = ""
+    notice_bad: bool = false
+    notice_n: u64 = 0
+
+    screen: Screen = .Home
+    rows: Vec<Row> = []
+    search: str = ""
+    shelf: Shelf = .All
+    dating: bool = false
+    /// The person asked the system for less motion.
+    still: bool = false
+    /// The notes should take the cursor as soon as they can be edited.
+    landing: bool = false
+    link: str = ""
+    importing: bool = false
+
+    key: str = ""
+    loaded: bool = false
+    ep: Episode = Episode {}
+    wave: Vec<u8> = []
+    lines: Vec<Line> = []
+    /// Where the transcript is scrolled to.
+    script: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    spoken: Spoken = Spoken {}
+    /// Byte offset of each word in `spoken.words`.
+    offsets: Vec<u64> = []
+    finished: str = ""
+    step: Step = .Trim
+    start: i64 = 0
+    end: i64 = 0
+    intro: bool = false
+    outro: bool = false
+    grab: Grab = .None
+    grab_from: i64 = 0
+    player: Player = Player {}
+
+    title: str = ""
+    day: str = ""
+    speaker: str = ""
+    series: str = ""
+    passage: str = ""
+    /// The field with the cursor.
+    cursor: Option<Input> = .None
+    /// The field that offers earlier answers.
+    offering: Option<Input> = .None
+    /// The recording someone asked to delete, until they confirm or cancel.
+    doomed: str = ""
+    notes: Area = Area {}
+    unsaved: bool = false
+    host: Host = .Files
+
+    media: Media = Media {}
+    prefs: NoteSettings = NoteSettings {}
+    guidance: Area = Area {}
+    models: Models = Models {}
+    voice: str = ""
+    writer: str = ""
+    castos: Castos = Castos {}
+    podcast: str = ""
+    feed: str = ""
+    token: str = ""
+    /// A Castos login the worker is still checking.
+    login: str = ""
+
+    copy_out: str = ""
+    paste_into: Option<Field> = .None
+    /// What to do once the notes that are being saved have landed.
+    next: Todo = .None
+    /// A recording just arrived, so its trim is worth a look before its notes.
+    fresh: bool = false
+    /// The rewrite button is asking for a second click.
+    sure: bool = false
+    from: Screen = .Home
+    width: f32 = 1280.0
+    height: f32 = 840.0
+}
+
+@derive(Copy, Eq) enum Field { Notes, Guidance }
+/// Which recordings the first screen lists.
+@derive(Copy, Eq) enum Shelf { All, Open, Done }
+/// Every single-line field.
+@derive(Copy, Eq) enum Input { Search, Link, Title, Day, Speaker, Series, Passage, Podcast, Feed, Token }
+
+fn Input.name(x: Input) -> str {
+    match x {
+        .Search => "Search", .Link => "YouTube link", .Title => "Title", .Day => "Preached", .Speaker => "Speaker", .Series => "Series"
+        .Passage => "Scripture", .Podcast => "Podcast ID", .Feed => "Public feed", .Token => "API token"
+    }
+}
+
+fn Input.key(x: Input) -> str {
+    match x {
+        .Search => "search", .Link => "link", .Title => "title", .Day => "day", .Speaker => "speaker", .Series => "series"
+        .Passage => "passage", .Podcast => "podcast", .Feed => "feed", .Token => "token"
+    }
+}
+
+fn State.typed(s: State, x: Input) -> str {
+    match x {
+        .Search => s.search.clone(), .Link => s.link.clone(), .Title => s.title.clone(), .Day => s.day.clone(), .Speaker => s.speaker.clone(), .Series => s.series.clone()
+        .Passage => s.passage.clone(), .Podcast => s.podcast.clone(), .Feed => s.feed.clone(), .Token => s.token.clone()
+    }
+}
+
+fn State.can_connect(s: State) -> bool { s.podcast.trim().len > 0 && s.feed.trim().len > 0 && s.token.trim().len > 0 }
+
+/// Whether a recording is published, was exported, and may be online without having been checked.
+fn State.traces(s: State, key: str) -> (bool, bool, bool) {
+    for r in s.rows { if std.bytes.eq(r.id, key) { return (r.link.len > 0, r.exported.len > 0, r.pending) } }
+    (false, false, false)
+}
+
+/// What a recording is called in a question about it.
+fn State.called(s: State, key: str) -> str {
+    for r in s.rows { if std.bytes.eq(r.id, key) { return name_of(r.title, r.day, r.name) } }
+    "this recording"
+}
+
+enum Msg {
+    Woke, Worker, Tick, Autosave
+    Go(Screen), OpenKey(str), Back, SetStep(Step)
+    SetSearch(str), Type(Input), Entered(Input), Left(Input), Withdraw(Input), Typed { into: Input, value: str }, SetShelf(Shelf), SetLook(Look), ShowThemes(bool), EditDay(bool), UseLink, Choose
+    DragWave(ui.DragEvent), DragTape { edge: Edge, ev: ui.DragEvent, width: f32 }
+    Nudge { edge: Edge, by: i64 }, SetEdge { edge: Edge, at: i64 }, MarkHere(Edge)
+    Play, PlayEdge(Edge), Skip(i64), SeekTo(i64), PlayBumper(Kind)
+    UseIntro, UseOutro
+    Build, Retry, Rewrite, KeepNotes, Stop, Quit, Sized { w: f32, h: f32 }
+    AskDelete(str), Delete, KeepRecording
+    PickEarlier { into: Input, value: str }, ShiftDay(i64), Edit { field: Field, act: AreaAct }
+    Save, SetHost(Host), Publish, Verify, Reveal, OpenLink, CopyLink
+    Scroll(f32), Continue
+    PickMedia(Kind), DropMedia(Kind), UseMedia(Kind)
+    SetLength(u64), SetScripture(u64), ResetGuidance
+    PickVoice(str), PickWriter(str), Download, PauseDownload
+    Connect, Disconnect
+    HideNotice(u64)
+}
+
+/// `1:08:40`, or `31:12` under an hour.
+fn clock(ms: i64) -> str {
+    let s = std.num.max<i64>(ms, 0) / 1000
+    let (h, m, r) = (s / 3600, s / 60 % 60, s % 60)
+    if h > 0 { "$h:${two(m)}:${two(r)}" } else { "$m:${two(r)}" }
+}
+
+/// A clock with tenths, for setting an edge.
+fn clock_fine(ms: i64) -> str { "${clock(ms)}.${std.num.max<i64>(ms, 0) / 100 % 10}" }
+
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// A length in words: `37 min`, `1 hr 8 min`.
+fn length_words(ms: i64) -> str {
+    let m = (ms + 30000) / 60000
+    if m < 60 { "$m min" } else if m % 60 == 0 { "${m / 60} hr" } else { "${m / 60} hr ${m % 60} min" }
+}
+
+const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+priv fn digits(text: str, from: u64, to: u64) -> i64 {
+    let n: i64 = 0
+    for i in from..to { n = n * 10 + (text.byte(i) - 48).to_i64() }
+    n
+}
+
+/// Days since 1970-01-01, or nothing when `iso` is not a real `YYYY-MM-DD` date.
+fn day_number(iso: str) -> Option<i64> {
+    if iso.len != 10 || iso.byte(4) != 45 || iso.byte(7) != 45 { return .None }
+    for i in 0..10u64 { if i != 4 && i != 7 && (iso.byte(i) < 48 || iso.byte(i) > 57) { return .None } }
+    let (y, m, d) = (digits(iso, 0, 4), digits(iso, 5, 7), digits(iso, 8, 10))
+    if m < 1 || m > 12 || d < 1 || d > 31 || y < 1970 { return .None }
+    let yy = if m <= 2 { y - 1 } else { y }
+    let era = yy / 400
+    let yoe = yy - era * 400
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    let n = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+    if std.bytes.eq(day_text(n), iso) { .Some(n) } else { .None }
+}
+
+fn day_parts(n: i64) -> (i64, i64, i64) {
+    let z = n + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + (if m <= 2 { 1 } else { 0 }), m, doy - (153 * mp + 2) / 5 + 1)
+}
+
+fn day_text(n: i64) -> str {
+    let (y, m, d) = day_parts(n)
+    "$y-${two(m)}-${two(d)}"
+}
+
+fn weekday(n: i64) -> str { DAYS[((n + 4) % 7).to_u64()].clone() }
+
+/// `December 20, 2026`, or `Dec 20` when `short`.
+fn day_words(iso: str, short: bool = false) -> str {
+    let .Some(n) = day_number(iso) else { return "No date" }
+    let (y, m, d) = day_parts(n)
+    let month = MONTHS[(m - 1).to_u64()]
+    if short { "${month[0..3]} $d" } else { "$month $d, $y" }
+}
+
+/// An episode's title. Until it has one it goes by its day, or by its file without the extension.
+fn name_of(title: str, day: str, file: str) -> str {
+    if title.len > 0 { return title.clone() }
+    if day_number(day) is .Some(n) { return "${weekday(n)}, ${day_words(day, true)}" }
+    let dot = file.len
+    while dot > 0 && file.byte(dot - 1) != 46 { dot -= 1 }
+    if dot > 1 && file.len - dot <= 4 { file[0..dot - 1].clone() } else { file.clone() }
+}
+
+/// Who spoke, the series and the passage, as they close the published notes.
+fn State.credits(s: State) -> str {
+    let out = ""
+    for (name, value) in [("Speaker", s.speaker.trim()), ("Series", s.series.trim()), ("Scripture", s.passage.trim())] {
+        if value.len > 0 { out = "$out${if out.len > 0 { "\n" } else { "" }}$name: $value" }
+    }
+    out
+}
+
+/// Every series with how many recordings it has, newest first.
+fn State.groups(s: State) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for r in s.rows {
+        if r.series.len == 0 { continue }
+        let known = false
+        for i in 0..out.len() {
+            let (name, count) = out[i].clone()
+            if std.bytes.eq(name, r.series) { out[i] = (move name, count + 1); known = true; break }
+        }
+        if !known { out.push((r.series.clone(), 1)) }
+    }
+    out
+}
+
+
+/// Earlier answers that start the way this one does, newest first.
+fn State.suggestions(s: State, d: Input) -> Vec<str> {
+    let out: Vec<str> = []
+    let typed = s.typed(d).trim().lower()
+    for r in s.rows {
+        let x = match d { .Speaker => r.speaker.clone(), .Series => r.series.clone(), _ => "" }
+        if x.len == 0 || !x.lower().starts_with(typed) || std.bytes.eq(x.lower(), typed) { continue }
+        let known = false
+        for y in out { if std.bytes.eq(x, y) { known = true } }
+        if !known { out.push(move x) }
+        if out.len() == 4 { break }
+    }
+    out
+}
+
+fn State.edited(s: State) -> bool {
+    s.start != s.ep.start || s.end != s.ep.end || s.intro != s.ep.intro || s.outro != s.ep.outro
+}
+
+fn State.built(s: State) -> bool { s.ep.sha.len > 0 }
+fn State.published(s: State) -> bool { s.ep.link.len > 0 }
+
+fn State.ready_to_publish(s: State) -> bool {
+    s.built() && !s.edited() && s.title.trim().len > 0 && s.notes.text.trim().len > 0 && day_number(s.day) is .Some(_)
+}
+
+/// The index of the first word that starts at or after `ms`.
+fn Spoken.first_after(t: Spoken, ms: i64) -> u64 {
+    let (lo, hi): (u64, u64) = (0, t.starts.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if t.starts[mid] < ms { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+fn State.word(s: State, i: u64) -> str {
+    let end = if i + 1 < s.offsets.len() { s.offsets[i + 1] - 1 } else { s.spoken.words.len }
+    s.spoken.words[s.offsets[i]..end].clone()
+}
+
+/// Moves one edge. The sermon keeps at least a minute, like the worker requires.
+fn State.move_edge(mut s: State, edge: Edge, at: i64) {
+    let least: i64 = 60000
+    match edge {
+        .Start => s.start = std.num.clamp<i64>(at, 0, std.num.max<i64>(s.end - least, 0))
+        .End => s.end = std.num.clamp<i64>(at, std.num.min<i64>(s.start + least, s.ep.duration), s.ep.duration)
+    }
+    s.show_line(if edge is .Start { s.start } else { s.end })
+}
+
+/// Scrolls the transcript so the line at `ms` sits near its middle.
+fn State.show_line(mut s: State, ms: i64) {
+    let (lo, hi): (u64, u64) = (0, s.lines.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if s.lines[mid].end < ms { lo = mid + 1 } else { hi = mid }
+    }
+    let _ = s.script.scroll_to(ui.engine.height_units(LINE_H * (lo.to_f32() + 0.5)) - s.script.view / 2)
+}

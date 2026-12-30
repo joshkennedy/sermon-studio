@@ -1,0 +1,152 @@
+/// The title, date and notes, next to what was said.
+namespace studio
+
+const NOTES_MOST: u64 = 4000
+const NOTES_W: f32 = 568.0
+const NOTES_IN: f32 = 24.0
+/// In line with the name of the transcript.
+const NOTES_TOP: f32 = 15.0
+/// Two fields side by side.
+const HALF_W: f32 = (NOTES_W - 2.0 * NOTES_IN - FIELD_GAP) / 2.0
+
+fn notes(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let locked = s.published() || s.ep.pending
+    v.stack("notes", ui.Box { w: .Fixed(PAGE_W), h: .Fill }) { mut v =>
+        v.row("cards", ui.Box { w: .Fill, h: .Fill, gap: 16.0 }) { mut v =>
+            // Hints reach past the edge of this card.
+            let card = card_style(mut v, p, false)
+            v.col("write", ui.Box { style: card, w: .Fixed(NOTES_W), h: .Fill, pad: ui.Insets { left: NOTES_IN, right: NOTES_IN, top: if locked { 24.0 } else { NOTES_TOP } } }) { mut v =>
+                if locked { finished_notes(mut v, s, p) } else { form(mut v, s, p) }
+                // The last button is only words, so its padding goes past the fields to line the words up.
+                v.row("foot", ui.Box { w: .Fixed(NOTES_W - 2.0 * NOTES_IN + 12.0), h: .Fixed(48.0), align: .Center }) { mut v =>
+                    let used = std.text.char_count(s.notes.text)
+                    text(mut v, "count", "${grouped(used)} of ${grouped(NOTES_MOST)} characters", SMALL, if used > NOTES_MOST { p.ember } else { p.faint })
+                    push(mut v, "between")
+                    if locked { return }
+                    if s.sure {
+                        text(mut v, "ask", "This replaces the title and notes.", SMALL, p.soft)
+                        gap_w(mut v, "g", 6.0)
+                        button(mut v, "keep", "Keep mine", .Quiet, p, .KeepNotes)
+                        button(mut v, "do", "Replace", .Quiet, p, .Rewrite)
+                    } else {
+                        button(mut v, "again", "Rewrite notes…", .Quiet, p, .Rewrite, "arrow.clockwise")
+                    }
+                }
+            }
+            // Only what can be edited is white. The transcript is there to check against.
+            let back = v.style(ui.Style { border: .Some(p.line), border_w: 1.0, radius: CARD_RADIUS, squircle: true, clip_children: true })
+            v.col("said", ui.Box { style: back, w: .Fill, h: .Fill }) { mut v =>
+                v.row("head", ui.Box { w: .Fill, h: .Fixed(48.0), align: .Center, pad: ui.Insets.xy(24.0, 0.0) }) { mut v =>
+                    text(mut v, "name", "Transcript", HEADING, p.ink)
+                }
+                v.stack("view", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.scroll("text", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 24.0, right: 24.0, bottom: 40.0 } }) { mut v =>
+                        let at: u64 = 0
+                        for part in s.finished.split("\n") {
+                            if part.trim().len > 0 {
+                                v.col_ix(at, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { bottom: 14.0 } }) { mut v => text_fill(mut v, "t", part.trim(), BODY, p.soft) }
+                                at += 1
+                            }
+                        }
+                    }
+                    fade(mut v, "more", p.paper)
+                }
+            }
+        }
+        if s.offering is .Some(which) && !locked {
+            let list = s.suggestions(which)
+            if list.len() > 0 { earlier(mut v, which, list, p) }
+        }
+    }
+}
+
+/// What goes out with the audio. Every field but the last is one line.
+priv fn form(mut v: ui.View<Msg>, s: State, p: Palette) {
+    v.col("form", ui.Box { w: .Fill, h: .Hug, gap: FORM_GAP }) { mut v =>
+        named_input(mut v, s, .Title, "What the episode is called", .Fill, p)
+        v.row("when", ui.Box { w: .Fill, h: .Hug, gap: FIELD_GAP }) { mut v =>
+            preached(mut v, s, p)
+            named_input(mut v, s, .Speaker, "Who preached?", .Fixed(HALF_W), p, true)
+        }
+        v.row("about", ui.Box { w: .Fill, h: .Hug, gap: FIELD_GAP }) { mut v =>
+            named_input(mut v, s, .Series, "Name of the series", .Fixed(HALF_W), p, true)
+            named_input(mut v, s, .Passage, "Mark 4:35-41", .Fixed(HALF_W), p, true)
+        }
+    }
+    gap_h(mut v, "g", FORM_GAP)
+    field_name(mut v, "Notes", false, p)
+    let frame = frame_style(mut v, s.notes.focused, p, true)
+    v.col("box", ui.Box { style: frame, w: .Fill, h: .Fill }) { mut v =>
+        v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(FIELD_IN, 10.0) }) { mut v =>
+            area(mut v, "text", "Notes", s.notes, .Notes, NOTES_W - 2.0 * NOTES_IN - 2.0 * FIELD_IN, 200.0, WRITING, p)
+        }
+    }
+}
+
+/// The same after the episode went out, when none of it can change.
+priv fn finished_notes(mut v: ui.View<Msg>, s: State, p: Palette) {
+    text_fill(mut v, "title", s.title, TITLE, p.ink)
+    gap_h(mut v, "g1", 6.0)
+    text_fill(mut v, "day", day_words(s.day), BODY, p.soft)
+    if s.credits().len > 0 { gap_h(mut v, "g2", 4.0); text_fill(mut v, "credits", s.credits().replace("\n", "  ·  "), BODY, p.soft) }
+    gap_h(mut v, "g3", 20.0)
+    hairline(mut v, "rule", p)
+    v.scroll("body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 16.0) }) { mut v => text_fill(mut v, "text", s.notes.text, WRITING, p.ink) }
+    hairline(mut v, "end", p)
+}
+
+/// Earlier answers, hung from the field someone is typing in and in line with its words.
+priv fn earlier(mut v: ui.View<Msg>, which: Input, list: Vec<str>, p: Palette) {
+    let line = NAME_H + CONTROL_H
+    let (left, top) = if which is .Series { (NOTES_IN, NOTES_TOP + 3.0 * line + 2.0 * FORM_GAP) } else { (NOTES_IN + HALF_W + FIELD_GAP, NOTES_TOP + 2.0 * line + FORM_GAP) }
+    v.col("earlier", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left, top: top + 4.0 } }) { mut v =>
+        let menu = v.style(ui.Style { bg: .Some(if p.dark { p.well } else { p.card }), border: .Some(if p.dark { p.ink.with_alpha(0.16) } else { p.line }), border_w: 1.0, radius: 12.0, squircle: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: if p.dark { 0.5 } else { 0.14 } })
+        let item = v.style(ui.Style { hover_bg: .Some(if p.dark { p.ink.with_alpha(0.08) } else { p.well }), pressed_bg: .Some(if p.dark { p.ink.with_alpha(0.12) } else { p.line }), radius: 8.0, squircle: true })
+        v.col("menu", ui.Box { style: menu, w: .Fixed(HALF_W), h: .Hug, pad: ui.Insets.all(4.0) }) { mut v =>
+            for i in 0..list.len() {
+                v.row_ix(i, ui.Box { style: item, w: .Fill, h: .Fixed(30.0), align: .Center, pad: ui.Insets.xy(FIELD_IN - 4.0, 0.0) }) { mut v =>
+                    v.on_click(.PickEarlier { into: which, value: list[i].clone() })
+                    v.describe_label("${list[i]}, used before")
+                    text_line(mut v, "t", list[i], BODY, p.ink, HALF_W - 26.0)
+                }
+            }
+        }
+    }
+}
+
+/// The day, in words until someone types in it, and a week at a time from its end.
+priv fn preached(mut v: ui.View<Msg>, s: State, p: Palette) {
+    v.col("day", ui.Box { w: .Fixed(HALF_W), h: .Hug }) { mut v =>
+        field_name(mut v, "Preached", false, p)
+        let real = day_number(s.day)
+        if s.dating || real is .None {
+            input(mut v, s, .Day, "frame", "YYYY-MM-DD", .Fill, p) { mut v =>
+                if s.day.len == 0 { small_button(mut v, "sunday", "Last Sunday", p, .ShiftDay(0)) } else { weeks(mut v, p) }
+            }
+        } else if real is .Some(n) {
+            let frame = frame_style(mut v, false, p)
+            v.row("frame", ui.Box { style: frame, w: .Fill, h: .Fixed(CONTROL_H), align: .Center, pad: ui.Insets { right: 4.0 } }) { mut v =>
+                v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: FIELD_IN } }) { mut v =>
+                    v.on_click(.EditDay(true))
+                    v.describe_label("Preached ${day_words(s.day)}. Change the date")
+                    let (y, _, _) = day_parts(n)
+                    text(mut v, "t", "${weekday(n)}, ${day_words(s.day, true)}, $y", BODY, p.ink)
+                }
+                weeks(mut v, p)
+            }
+        }
+    }
+}
+
+priv fn weeks(mut v: ui.View<Msg>, p: Palette) {
+    icon_button(mut v, "sooner", "chevron.left", "A week earlier", 10.0, p, .ShiftDay(-7), 26.0)
+    icon_button(mut v, "later", "chevron.right", "A week later", 10.0, p, .ShiftDay(7), 26.0)
+}
+
+/// `4000` as `4,000`.
+fn grouped(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let r = n % 1000
+    let pad = if r < 10 { "00" } else if r < 100 { "0" } else { "" }
+    "${n / 1000},$pad$r"
+}

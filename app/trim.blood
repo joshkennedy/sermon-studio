@@ -1,0 +1,282 @@
+/// Choosing where the sermon starts and ends.
+namespace studio
+
+const WAVE_W: f32 = 896.0
+/// Room at both ends of the waveform for a handle's grip.
+const WAVE_IN: f32 = 8.0
+const WAVE_H: f32 = 116.0
+const TAPE_W: f32 = 352.0
+const TAPE_H: f32 = 76.0
+/// How much audio the close-up of an edge shows on each side of it.
+const TAPE_MS: i64 = 8000
+const LINE_H: f32 = 32.0
+const SCRIPT_W: f32 = 532.0
+
+/// How tall the transcript is, which decides how many of its lines are drawn.
+fn script_view(window_h: f32) -> f32 { std.num.max<f32>(window_h - 518.0, 120.0) }
+
+fn trim(mut v: ui.View<Msg>, s: State, p: Palette) {
+    overview(mut v, s, p)
+    gap_h(mut v, "g", 16.0)
+    v.row("below", ui.Box { w: .Fixed(PAGE_W), h: .Fill, gap: 16.0 }) { mut v =>
+        v.col("edges", ui.Box { w: .Fixed(PAGE_W - SCRIPT_W - 16.0), h: .Fill, gap: 16.0 }) { mut v =>
+            edge_card(mut v, "start", s, .Start, p)
+            edge_card(mut v, "end", s, .End, p)
+        }
+        script(mut v, s, p)
+    }
+}
+
+priv fn overview(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let total = std.num.max<i64>(s.ep.duration, 1)
+    let locked = s.published() || s.ep.pending
+    // Hints reach past the edge of this card.
+    let card = card_style(mut v, p, false)
+    v.col("overview", ui.Box { style: card, w: .Fixed(PAGE_W), h: .Fixed(268.0), pad: ui.Insets.xy(16.0, 14.0) }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(CONTROL_H), align: .Center, pad: ui.Insets.xy(WAVE_IN, 0.0) }) { mut v =>
+            let unset = s.start == 0 && s.end == s.ep.duration && !s.built()
+            if unset {
+                text(mut v, "hint", "Drag the two handles to where the sermon starts and ends", HEADING, p.ink)
+            } else {
+                text(mut v, "kept", "Keeping ${clock(s.end - s.start)}", HEADING, p.ink)
+                gap_w(mut v, "g", 6.0)
+                text(mut v, "of", "of ${clock(s.ep.duration)}", ui.Font { size_pt: 15.0, line_height: 20.0 }, p.faint)
+                if !s.built() && !locked {
+                    gap_w(mut v, "g0", 16.0)
+                    text(mut v, "how", "Drag the handles. Gray audio is cut.", BODY, p.faint)
+                }
+            }
+            push(mut v, "between")
+            if s.media.intro.available || s.media.outro.available { text(mut v, "scope", "For this episode", BODY, p.faint); gap_w(mut v, "g1", 14.0) }
+            if s.media.intro.available { switch(mut v, "intro", "Intro", s.intro, p, .UseIntro) }
+            if s.media.intro.available && s.media.outro.available { gap_w(mut v, "g2", 20.0) }
+            if s.media.outro.available { switch(mut v, "outro", "Outro", s.outro, p, .UseOutro) }
+            if !s.media.intro.available && !s.media.outro.available { button(mut v, "bumpers", "Add an intro or outro", .Quiet, p, .Go(.Settings)) }
+        }
+        gap_h(mut v, "g1", 10.0)
+        v.stack("wave", ui.Box { w: .Fixed(WAVE_W + 2.0 * WAVE_IN), h: .Fixed(WAVE_H + 28.0) }) { mut v =>
+            v.describe_label("The whole recording. Drag a handle to move an edge, or press anywhere to listen from there.")
+            if !locked { v.on_drag { ev => .Some(.DragWave(ev)) } }
+            v.col("bars", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(WAVE_IN, 0.0) }) { mut v =>
+                wave_bars(mut v, "w", s.wave, 0, s.ep.duration, WAVE_W, WAVE_H, 4.0, s.start, s.end, p)
+            }
+            if s.player.sound is .Service { playhead(mut v, "head", wave_x(s.player.at, total), WAVE_H, p) }
+            handle(mut v, "from", wave_x(s.start, total), clock(s.start), false, s.grab == .Trim(.Start), p)
+            handle(mut v, "to", wave_x(s.end, total), clock(s.end), true, s.grab == .Trim(.End), p)
+        }
+        push_h(mut v, "g2")
+        transport(mut v, s, p)
+    }
+}
+
+/// Where a time sits across the overview.
+fn wave_x(ms: i64, total: i64) -> f32 { WAVE_IN + ms.to_f32() / total.to_f32() * WAVE_W }
+
+fn push_h(mut v: ui.View<Msg>, key: str) { v.spacer(key, .Fixed(1.0), .Fill) }
+
+priv fn playhead(mut v: ui.View<Msg>, key: str, x: f32, h: f32, p: Palette) {
+    let bar = v.style(ui.Style { bg: .Some(p.ember), radius: 1.0 })
+    v.row(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        gap_w(mut v, "in", x - 1.0)
+        v.rect("bar", ui.Box { style: bar, w: .Fixed(2.0), h: .Fixed(h) })
+    }
+}
+
+/// One edge of the episode: a line with a grip, and its time underneath.
+priv fn handle(mut v: ui.View<Msg>, key: str, x: f32, time: str, last: bool, held: bool, p: Palette) {
+    let line = v.style(ui.Style { bg: .Some(p.ink), radius: 1.0 })
+    let grip = v.style(ui.Style { bg: .Some(p.ink), corners: .Capsule, border: .Some(p.card), border_w: 2.0 })
+    let wide = if held { 15.0 } else { 12.0 }
+    v.row_at(key, 0, ui.Box { w: .Fill, h: .Fixed(WAVE_H) }) { mut v =>
+        gap_w(mut v, "in", x - 1.0)
+        v.rect("line", ui.Box { style: line, w: .Fixed(2.0), h: .Fill })
+    }
+    v.row_at(key, 1, ui.Box { w: .Fill, h: .Fixed(WAVE_H), align: .Center }) { mut v =>
+        gap_w(mut v, "in", x - wide / 2.0)
+        v.rect("grip", ui.Box { style: grip, w: .Fixed(wide), h: .Fixed(36.0) })
+    }
+    let w = v.measure_text(time, LABEL)
+    v.row_at(key, 2, ui.Box { w: .Fill, h: .Fill, align: .End }) { mut v =>
+        gap_w(mut v, "in", std.num.clamp<f32>(x - w / 2.0, 0.0, WAVE_W + 2.0 * WAVE_IN - w))
+        text(mut v, "time", time, LABEL, p.ink)
+    }
+}
+
+priv fn transport(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let service = s.player.sound is .Service
+    let playing = service && s.player.playing
+    v.row("transport", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center }) { mut v =>
+        v.row("left", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v => if service { text(mut v, "at", clock(s.player.at), LABEL, p.soft) } }
+        icon_button(mut v, "back", "gobackward.5", "Back 5 seconds", 21.0, p, .Skip(-5000), 40.0)
+        gap_w(mut v, "g1", 6.0)
+        play_button(mut v, "play", playing, 44.0, p, .Play)
+        gap_w(mut v, "g2", 6.0)
+        icon_button(mut v, "on", "goforward.5", "Forward 5 seconds", 21.0, p, .Skip(5000), 40.0)
+        push(mut v, "right")
+    }
+    v.key(.Space, ui.Mods {}, .Play)
+    v.key(.Left, ui.Mods {}, .Skip(-5000))
+    v.key(.Right, ui.Mods {}, .Skip(5000))
+    v.key(.Char { ch: 105 }, ui.Mods {}, .MarkHere(.Start))
+    v.key(.Char { ch: 111 }, ui.Mods {}, .MarkHere(.End))
+}
+
+fn play_button(mut v: ui.View<Msg>, key: str, playing: bool, size: f32, p: Palette, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(p.primary), hover_bg: .Some(p.primary_hover), pressed_bg: .Some(p.primary_hover), corners: .Circle })
+    v.row(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(if playing { "Pause" } else { "Play" })
+        symbol(mut v, "icon", if playing { "pause.fill" } else { "play.fill" }, size * 0.36, p.on_primary)
+    }
+}
+
+/// A close look at one edge. The audio slides under a fixed line, like tape under a head.
+priv fn edge_card(mut v: ui.View<Msg>, key: str, s: State, edge: Edge, p: Palette) {
+    let cut = if edge is .Start { s.start } else { s.end }
+    let locked = s.published() || s.ep.pending
+    let card = card_style(mut v, p)
+    v.col(key, ui.Box { style: card, w: .Fill, h: .Fill, pad: ui.Insets { left: 24.0, right: 16.0, top: 12.0, bottom: 12.0 } }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(CONTROL_H), align: .Center }) { mut v =>
+            // Fixed widths, so the two cards line up whatever their times are.
+            v.row("named", ui.Box { w: .Fixed(60.0), h: .Hug }) { mut v => text(mut v, "name", if edge is .Start { "Starts at" } else { "Ends at" }, ui.Font { face: 0, ..LABEL }, p.soft) }
+            if locked { text(mut v, "time", clock_fine(cut), HEADING, p.ink) }
+            else {
+                let rim = v.style(ui.Style { border: .Some(p.line), border_w: 1.0, radius: CONTROL_RADIUS, squircle: true })
+                v.row("control", ui.Box { style: rim, w: .Hug, h: .Fixed(CONTROL_H), align: .Center, pad: ui.Insets { left: 11.0 } }) { mut v =>
+                    v.row("at", ui.Box { w: .Fixed(if s.ep.duration >= 3600000 { 74.0 } else { 56.0 }), h: .Hug }) { mut v => text(mut v, "time", clock_fine(cut), HEADING, p.ink) }
+                    let split = v.style(ui.Style { bg: .Some(p.line) })
+                    v.rect("split", ui.Box { style: split, w: .Fixed(1.0), h: .Fixed(16.0) })
+                    nudge(mut v, "less", "−0.1s", "A tenth of a second earlier", p, .Nudge { edge, by: -100 })
+                    v.rect("split1", ui.Box { style: split, w: .Fixed(1.0), h: .Fixed(16.0) })
+                    nudge(mut v, "more", "+0.1s", "A tenth of a second later", p, .Nudge { edge, by: 100 })
+                }
+            }
+            push(mut v, "between")
+            let on = s.player.playing && s.player.until > 0 && (if edge is .Start { s.player.until > s.start && s.player.until < s.end } else { s.player.until == s.end })
+            step_button(mut v, "listen", if on { "Pause" } else if edge is .Start { "Preview start" } else { "Preview end" }, if edge is .Start { "Preview the start" } else { "Preview the end" }, p, .PlayEdge(edge), if on { "pause.fill" } else { "play.fill" })
+        }
+        push_h(mut v, "g1")
+        v.stack("tape", ui.Box { w: .Fixed(TAPE_W), h: .Fixed(TAPE_H) }) { mut v =>
+            v.describe_label("Drag to move this edge")
+            if !locked { v.on_drag { ev => .Some(.DragTape { edge, ev, width: TAPE_W }) } }
+            let (lo, hi) = if edge is .Start { (cut, cut + 2 * TAPE_MS) } else { (cut - 2 * TAPE_MS, cut) }
+            wave_bars(mut v, "w", s.wave, cut - TAPE_MS, cut + TAPE_MS, TAPE_W, TAPE_H, 4.0, lo, hi, p)
+            let bar = v.style(ui.Style { bg: .Some(p.ink), radius: 1.0 })
+            v.row("cut", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v => v.rect("bar", ui.Box { style: bar, w: .Fixed(2.0), h: .Fill }) }
+        }
+        push_h(mut v, "g2")
+        let (before, after) = around(s, cut)
+        let (left, right) = if edge is .Start { (p.faint, p.ink) } else { (p.ink, p.faint) }
+        let half = TAPE_W / 2.0 - 8.0
+        v.row("words", ui.Box { w: .Fixed(TAPE_W), h: .Fixed(2.0 * SMALL.line_height), align: .Start, gap: 16.0 }) { mut v =>
+            v.col("before", ui.Box { w: .Fixed(half), h: .Fill }) { mut v => text_fill(mut v, "t", fit(mut v, before, half, true), SMALL, left, .Right) }
+            v.col("after", ui.Box { w: .Fixed(half), h: .Fill }) { mut v => text_fill(mut v, "t", fit(mut v, after, half, false), SMALL, right) }
+        }
+    }
+}
+
+/// A small quiet button that says exactly what it does.
+/// One of two equal halves beside a time.
+priv fn nudge(mut v: ui.View<Msg>, key: str, words: str, label: str, p: Palette, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.well), pressed_bg: .Some(p.line), radius: 7.0, squircle: true })
+    v.row(key, ui.Box { style: st, w: .Fixed(46.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        text(mut v, "t", words, LABEL, p.ink)
+    }
+}
+
+priv fn step_button(mut v: ui.View<Msg>, key: str, words: str, label: str, p: Palette, move msg: Msg, icon: str = "") {
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.well), pressed_bg: .Some(p.well), radius: 7.0, squircle: true })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(28.0), align: .Center, gap: 4.0, pad: ui.Insets.xy(7.0, 0.0) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        if icon.len > 0 { symbol(mut v, "icon", icon, 10.0, p.ink) }
+        text(mut v, "t", words, ui.Font { face: 1, ..SMALL }, p.ink)
+    }
+}
+
+/// The words just before and just after a time.
+fn around(s: State, ms: i64) -> (str, str) {
+    if s.spoken.starts.len() == 0 { return ("", "") }
+    let mid = s.spoken.first_after(ms - 150)
+    let (before, after) = ("", "")
+    for i in std.num.max<u64>(mid, 8) - 8..mid {
+        if ms - s.spoken.ends[i] < TAPE_MS { before = if before.len == 0 { s.word(i) } else { "$before ${s.word(i)}" } }
+    }
+    for i in mid..std.num.min<u64>(mid + 8, s.spoken.starts.len()) {
+        if s.spoken.starts[i] - ms < TAPE_MS { after = if after.len == 0 { s.word(i) } else { "$after ${s.word(i)}" } }
+    }
+    (before, after)
+}
+
+/// As many whole words as fit on two lines of `w`, dropped from the end farther from the cut.
+priv fn fit(mut v: ui.View<Msg>, words: str, w: f32, keep_end: bool) -> str {
+    let (from, to) = (0u64, words.len)
+    while from < to && v.measure_text(words[from..to], SMALL) > w * 1.7 {
+        if keep_end {
+            while from < to && words.byte(from) != 32 { from += 1 }
+            while from < to && words.byte(from) == 32 { from += 1 }
+        } else {
+            while to > from && words.byte(to - 1) != 32 { to -= 1 }
+            while to > from && words.byte(to - 1) == 32 { to -= 1 }
+        }
+    }
+    words[from..to].clone()
+}
+
+priv fn script(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let card = card_style(mut v, p)
+    let locked = s.published() || s.ep.pending
+    v.col("script", ui.Box { style: card, w: .Fixed(SCRIPT_W), h: .Fill }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(58.0), align: .Center, pad: ui.Insets.xy(24.0, 0.0) }) { mut v =>
+            text(mut v, "name", "Transcript", HEADING, p.ink)
+            push(mut v, "between")
+            text(mut v, "hint", "Click a line to hear it", SMALL, p.faint)
+        }
+        if s.lines.len() == 0 {
+            v.col("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { bottom: 48.0 } }) { mut v =>
+                text(mut v, "t", "The words appear here once the recording has been read.", BODY, p.faint)
+            }
+            return
+        }
+        let at = s.script.shown()
+        let hover = v.style(ui.Style { hover_bg: .Some(p.hover), pressed_bg: .Some(p.well) })
+        let now = v.style(ui.Style { bg: .Some(p.well) })
+        let kept = std.num.max<i64>(s.end - s.start, 1).to_f32()
+        v.stack("view", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.list("lines", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
+                for i in at.first..std.num.min<u64>(at.end, s.lines.len()) {
+                    let line = s.lines[i]
+                    let mid = (line.start + line.end) / 2
+                    let inside = mid >= s.start && mid < s.end
+                    let next = if i + 1 < s.lines.len() { s.lines[i + 1].start } else { line.end }
+                    let playing = s.player.sound is .Service && s.player.playing && s.player.at >= line.start && s.player.at < next
+                    v.row_ix(i, ui.Box { style: if playing { now } else { hover }, w: .Fill, h: .Fixed(LINE_H), align: .Center, pad: ui.Insets { left: 24.0, right: 12.0 } }) { mut v =>
+                        let id = v.scope_id()
+                        v.on_click(.SeekTo(line.start))
+                        v.describe_label(line.text)
+                        let mark = v.style(ui.Style { bg: .Some(if inside { p.dawn_at((mid - s.start).to_f32() / kept) } else { ui.Color.clear() }) })
+                        v.rect("mark", ui.Box { style: mark, w: .Fixed(3.0), h: .Fill })
+                        gap_w(mut v, "g1", 14.0)
+                        let tone = if inside { p.ink } else { p.faint }
+                        v.row("time", ui.Box { w: .Fixed(58.0), h: .Fill, align: .Center }) { mut v => text(mut v, "t", line.stamp, SMALL, p.faint) }
+                        let over = !locked && v.hover_within(id)
+                        text_line(mut v, "words", line.text, BODY, tone, if over { 392.0 } else { 480.0 })
+                        push(mut v, "between")
+                        if over {
+                            let first = line.start < (s.start + s.end) / 2
+                            let (name, edge, at): (str, Edge, i64) = if first { ("Start here", .Start, std.num.max<i64>(line.start - 200, 0)) } else { ("End here", .End, line.end + 300) }
+                            small_button(mut v, "set", name, p, .SetEdge { edge, at })
+                        }
+                    }
+                }
+            }
+            fade(mut v, "more", p.card)
+        }
+        v.on_input { move ev => match ev.kind {
+            .Wheel { dy, .. } => .Send(.Scroll(dy))
+            _ => .Pass
+        } }
+    }
+}

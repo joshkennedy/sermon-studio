@@ -1,0 +1,305 @@
+/// The window: a sidebar, and a rounded panel that holds the current screen over its artwork.
+namespace studio
+
+const SIDE_W: f32 = 240.0
+const SIDE_IN: f32 = 12.0
+/// The space around the panel. The sidebar supplies it on the left.
+const MARGIN: f32 = 10.0
+const BAR_H: f32 = 54.0
+const TABS_H: f32 = 38.0
+priv const THEME_H: f32 = 40.0
+/// How many unfinished recordings, and how many series, the sidebar lists.
+priv const SIDE_MOST: u64 = 5
+
+fn panel_w(s: State) -> f32 { std.num.max<f32>(s.width - SIDE_W - MARGIN, 100.0) }
+fn panel_h(s: State) -> f32 { std.num.max<f32>(s.height - 2.0 * MARGIN, 100.0) }
+
+/// Which cut of the landscape this screen shows, and how tall it is.
+fn scenery(s: State) -> (Cut, f32) {
+    match s.screen {
+        .Home => if s.rows.len() == 0 && s.greeted { (.Full, panel_h(s)) } else { (.Band, SKY_BAND) }
+        .Episode => if s.ep.busy { (.Full, panel_h(s)) } else { (.Head, SKY_STRIP) }
+        .Settings => (.Strip, SKY_STRIP)
+    }
+}
+
+/// Where a control on the panel is, for moving the cursor there.
+fn spot(path: [str]) -> ui.Id {
+    let at = ui.key("window").child("all").child("frame").child("panel").child("main")
+    for name in path { at = at.child(name) }
+    at
+}
+
+fn shell(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    v.row("all", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        sidebar(mut v, s, art, p)
+        v.col("frame", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: MARGIN, right: MARGIN, bottom: MARGIN } }) { mut v =>
+            let st = v.style(ui.Style {
+                bg: .Some(p.paper), border: .Some(if s.hovering { p.ember } else { p.line }), border_w: if s.hovering { 2.0 } else { 1.0 }
+                radius: 14.0, squircle: true, clip_children: true
+            })
+            v.stack("panel", ui.Box { style: st, w: .Fill, h: .Fill }) { mut v =>
+                // On the first screen the artwork scrolls with the list.
+                if !(s.screen is .Home) { landscape(mut v, art) }
+                v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    match s.screen {
+                        .Home => home(mut v, s, art, p)
+                        .Episode => { bar(mut v, s, p); episode(mut v, s, art, p) }
+                        .Settings => { bar(mut v, s, p); settings(mut v, s, art, p) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn landscape(mut v: ui.View<Msg>, art: Art) {
+    if art.bare || art.sky.raw == 0 { return }
+    v.image("sky", art.sky_size, art.sky)
+    v.decorative()
+}
+
+/// Above a recording or the settings: the way back, where you are, and what comes next.
+priv fn bar(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let side = std.num.max<f32>((panel_w(s) - PAGE_W) / 2.0, 16.0)
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(BAR_H), align: .Center, gap: 4.0, pad: ui.Insets { left: side - 10.0, right: side, top: 4.0 } }) { mut v =>
+        icon_button(mut v, "back", "chevron.left", "Back", 13.0, p, .Back, 30.0)
+        // Escape belongs to whatever is open on top.
+        if s.doomed.len == 0 && !s.theming { v.key(.Escape, ui.Mods {}, .Back) }
+        if s.screen is .Settings { text(mut v, "title", "Settings", HEADING, p.ink) }
+        else {
+            let up = v.style(ui.Style { hover_bg: .Some(p.well), pressed_bg: .Some(p.well), radius: 6.0 })
+            v.row("in", ui.Box { style: up, w: .Hug, h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(5.0, 0.0) }) { mut v =>
+                v.on_click(.Go(.Home))
+                v.describe_label("Recordings")
+                text(mut v, "t", "Recordings", BODY, p.soft)
+            }
+            text(mut v, "slash", "/", BODY, p.faint)
+            gap_w(mut v, "g", 2.0)
+            text_line(mut v, "title", if s.title.len > 0 { s.title } else { name_of("", s.ep.day, s.ep.name) }, HEADING, p.ink, 400.0)
+            if s.loaded && !s.ep.busy && s.step is .Notes && !s.published() {
+                gap_w(mut v, "g1", 8.0)
+                text(mut v, "saved", if s.unsaved { "Saving…" } else { "Saved" }, SMALL, p.faint)
+            }
+        }
+        push(mut v, "between")
+        if s.screen is .Episode {
+            if s.loaded && !s.ep.busy { icon_button(mut v, "delete", "trash", "Delete…", 13.0, p, .AskDelete(s.key.clone()), CONTROL_H, true); gap_w(mut v, "g2", 4.0) }
+            episode_action(mut v, s, p)
+        }
+    }
+    if s.screen is .Episode && s.loaded && !s.ep.busy {
+        v.col("steps", ui.Box { w: .Fill, h: .Fixed(TABS_H), align: .Center }) { mut v =>
+            v.col("in", ui.Box { w: .Fixed(PAGE_W), h: .Fill }) { mut v =>
+                let on: u64 = match s.step { .Trim => 0, .Notes => 1, .Publish => 2 }
+                tabs(mut v, "tabs", ["Trim", "Notes", "Publish"], [0, 0, 0], on, [true, s.built(), s.built()], p) { i =>
+                    .SetStep(if i == 0 { .Trim } else if i == 1 { .Notes } else { .Publish })
+                }
+                hairline(mut v, "line", p)
+            }
+        }
+    }
+}
+
+/// Names in a row with a mark under the one that is on. A count of 0 is left out.
+fn tabs(mut v: ui.View<Msg>, key: str, names: [str], counts: [u64], on: u64, enabled: [bool], p: Palette, pick: |u64| -> Msg) {
+    let mark = v.style(ui.Style { bg: .Some(p.ember), corners: .Capsule })
+    v.row(key, ui.Box { w: .Fill, h: .Fill, gap: 24.0 }) { mut v =>
+        for i in 0..names.len {
+            let font = ui.Font { size_pt: 14.0, ..LABEL }
+            let count = if counts[i] > 0 { "${counts[i]}" } else { "" }
+            v.stack_ix(i, ui.Box { w: .Fixed(v.measure_text(names[i], font) + 2.0 + (if counts[i] > 0 { v.measure_text(count, SMALL) + 6.0 } else { 0.0 })), h: .Fill }) { mut v =>
+                if enabled[i] { v.on_click(pick(i)) }
+                v.describe_radio(i == on)
+                v.describe_label(names[i])
+                v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    text(mut v, "name", names[i], font, if i == on { p.ink } else if enabled[i] { p.soft } else { p.faint })
+                    if count.len > 0 { text(mut v, "count", count, SMALL, p.faint) }
+                }
+                if i == on { v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("mark", ui.Box { style: mark, w: .Fill, h: .Fixed(2.0) }) } }
+            }
+        }
+    }
+}
+
+priv fn sidebar(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    v.col("side", ui.Box { w: .Fixed(SIDE_W), h: .Fill, pad: ui.Insets { left: SIDE_IN, right: SIDE_IN, top: if std.os.macos() { 48.0 } else { 16.0 }, bottom: 12.0 } }) { mut v =>
+        v.row("brand", ui.Box { w: .Fill, h: .Fixed(36.0), align: .Center, gap: 10.0, pad: ui.Insets { left: 6.0 } }) { mut v =>
+            if art.mark.raw != 0 { v.image("mark", ui.Size.new(MARK_PT, MARK_PT), art.mark); v.decorative() }
+            text(mut v, "name", "Sermon Studio", HEADING, p.ink)
+            push(mut v, "between")
+            icon_button(mut v, "add", "plus", "Add a recording", 13.0, p, .Choose, 28.0)
+        }
+        gap_h(mut v, "g1", 10.0)
+        search(mut v, s, p)
+        gap_h(mut v, "g2", 10.0)
+        side_row(mut v, "home", "waveform", "Recordings", "", s.screen is .Home, p, .Go(.Home))
+        let open: u64 = 0
+        for i in 0..s.rows.len() {
+            let r = s.rows[i]
+            if !Shelf.Open.holds(r) || open == SIDE_MOST { continue }
+            if open == 0 { side_head(mut v, "open", "To finish", p) }
+            open += 1
+            recent(mut v, i, r, s.screen is .Episode && std.bytes.eq(r.id, s.key), p)
+        }
+        let groups = s.groups()
+        for i in 0..std.num.min<u64>(groups.len(), SIDE_MOST) {
+            let (name, count) = groups[i].clone()
+            if i == 0 { side_head(mut v, "series", "Series", p) }
+            series(mut v, i, name, count, s.screen is .Home && std.bytes.eq(name, s.search), p)
+        }
+        push_h(mut v, "between")
+        theme_row(mut v, s, art, p)
+        side_row(mut v, "settings", "gearshape", "Settings", if std.os.macos() { "⌘," } else { "" }, s.screen is .Settings, p, .Go(.Settings))
+    }
+}
+
+/// Words typed here filter the first screen, from wherever they are typed.
+priv fn search(mut v: ui.View<Msg>, s: State, p: Palette) {
+    input(mut v, s, .Search, "search", "Search", .Fill, p, "magnifyingglass") { mut v =>
+        if s.search.len > 0 { icon_button(mut v, "clear", "xmark", "Clear the search", 9.0, p, .SetSearch(""), 24.0) }
+        else if std.os.macos() { text(mut v, "keys", "⌘F", SMALL, p.faint); gap_w(mut v, "in", 5.0) }
+    }
+}
+
+priv fn side_head(mut v: ui.View<Msg>, key: str, name: str, p: Palette) {
+    v.row_bytes("head-$key", ui.Box { w: .Fill, h: .Fixed(44.0), align: .End, pad: ui.Insets { left: 8.0, bottom: 6.0 } }) { mut v => text(mut v, "t", name, SMALL, p.faint) }
+}
+
+priv fn side_style(mut v: ui.View<Msg>, on: bool, p: Palette) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(if on { p.well } else { ui.Color.clear() }), hover_bg: .Some(p.well), pressed_bg: .Some(p.well), radius: CONTROL_RADIUS, squircle: true })
+}
+
+priv fn side_row(mut v: ui.View<Msg>, key: str, icon: str, name: str, keys: str, on: bool, p: Palette, move msg: Msg) {
+    let st = side_style(mut v, on, p)
+    v.row(key, ui.Box { style: st, w: .Fill, h: .Fixed(34.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(name)
+        symbol(mut v, "icon", icon, 13.0, if on { p.ink } else { p.soft })
+        text(mut v, "name", name, ui.Font { size_pt: 14.0, face: if on { 1 } else { 0 }, ..LABEL }, p.ink)
+        push(mut v, "between")
+        if keys.len > 0 { text(mut v, "keys", keys, SMALL, p.faint) }
+    }
+}
+
+priv fn recent(mut v: ui.View<Msg>, i: u64, r: Row, on: bool, p: Palette) {
+    let st = side_style(mut v, on, p)
+    v.row_at("recent", i, ui.Box { style: st, w: .Fill, h: .Fixed(32.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.on_click(.OpenKey(r.id.clone()))
+        let title = name_of(r.title, r.day, r.name)
+        let (_, active) = status_of(r)
+        v.describe_label(title)
+        let dot = v.style(ui.Style { bg: .Some(if active { p.ember } else { p.rest }), corners: .Circle })
+        v.row("mark", ui.Box { w: .Fixed(19.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.rect("dot", ui.Box { style: dot, w: .Fixed(6.0), h: .Fixed(6.0) }) }
+        text_line(mut v, "title", title, BODY, if on { p.ink } else { p.soft }, SIDE_W - 2.0 * SIDE_IN - 48.0)
+    }
+}
+
+/// A series, which lists its recordings on the first screen.
+priv fn series(mut v: ui.View<Msg>, i: u64, name: str, count: u64, on: bool, p: Palette) {
+    let st = side_style(mut v, on, p)
+    v.row_at("series", i, ui.Box { style: st, w: .Fill, h: .Fixed(32.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 8.0, right: 10.0 } }) { mut v =>
+        v.on_click(.SetSearch(if on { "" } else { name.clone() }))
+        v.describe_label(name)
+        symbol(mut v, "icon", "rectangle.stack", 12.0, p.soft)
+        v.row("name", ui.Box { w: .Fill, h: .Hug }) { mut v => text_line(mut v, "t", name, BODY, if on { p.ink } else { p.soft }, SIDE_W - 2.0 * SIDE_IN - 62.0) }
+        text(mut v, "count", "$count", SMALL, p.faint)
+    }
+}
+
+/// The theme in use, which opens the choice of all of them.
+priv fn theme_row(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    let st = side_style(mut v, s.theming, p)
+    v.row("theme", ui.Box { style: st, w: .Fill, h: .Fixed(THEME_H), align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.on_click(.ShowThemes(!s.theming))
+        v.describe_label("Theme: ${s.look.name()}")
+        let at: u64 = 0
+        for i in 0..8u64 { if LOOKS[i] == s.look { at = i } }
+        theme_chip(mut v, art.chips[at], 34.0, 24.0, false, p)
+        text(mut v, "name", s.look.name(), BODY, p.ink)
+        push(mut v, "between")
+        symbol(mut v, "open", "chevron.up", 10.0, p.faint)
+    }
+}
+
+priv fn theme_chip(mut v: ui.View<Msg>, art: ui.ImageId, w: f32, h: f32, on: bool, p: Palette) {
+    let frame = v.style(ui.Style { bg: .Some(p.paper), border: .Some(if on { p.ember } else { p.line }), border_w: if on { 2.0 } else { 1.0 }, radius: 6.0, squircle: true, clip_children: true })
+    v.stack("chip", ui.Box { style: frame, w: .Fixed(w), h: .Fixed(h) }) { mut v => if art.raw != 0 { v.image("sky", ui.Size.new(CHIP_W, CHIP_H), art); v.decorative() } }
+}
+
+/// Every theme by name, over the window. A press anywhere else puts it away.
+fn theme_menu(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    v.stack("themes", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.on_click(.ShowThemes(false))
+        v.describe_label("Close the themes")
+        v.key(.Escape, ui.Mods {}, .ShowThemes(false))
+        v.col("place", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: SIDE_IN, bottom: 12.0 + 34.0 + THEME_H + 8.0 } }) { mut v =>
+            let menu = v.style(ui.Style { bg: .Some(p.card), border: .Some(p.line), border_w: 1.0, radius: 14.0, squircle: true, shadow_blur: 32.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.5 } else { 0.16 } })
+            v.col("menu", ui.Box { style: menu, w: .Fixed(380.0), h: .Hug, pad: ui.Insets.all(8.0) }) { mut v =>
+                for row in 0..4u64 {
+                    v.row_ix(row, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        for side in 0..2u64 {
+                            let i = row * 2 + side
+                            let on = LOOKS[i] == s.look
+                            let st = v.style(ui.Style { hover_bg: .Some(p.well), pressed_bg: .Some(p.well), radius: CONTROL_RADIUS, squircle: true })
+                            v.row_ix(i, ui.Box { style: st, w: .Fill, h: .Fixed(46.0), align: .Center, gap: 12.0, pad: ui.Insets { left: 8.0, right: 10.0 } }) { mut v =>
+                                v.on_click(.SetLook(LOOKS[i]))
+                                v.describe_radio(on)
+                                v.describe_label(LOOKS[i].name())
+                                theme_chip(mut v, art.chips[i], CHIP_W, CHIP_H, on, p)
+                                v.row("name", ui.Box { w: .Fill, h: .Hug }) { mut v => text(mut v, "t", LOOKS[i].name(), if on { LABEL } else { ui.Font { face: 0, ..LABEL } }, p.ink) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Asks before a recording goes to the Trash, and says what stays.
+fn deleting(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let (link, exported, pending) = s.traces(s.doomed)
+    v.stack("deleting", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let shade = v.style(ui.Style { bg: .Some(rgb(0x000000).with_alpha(if p.dark { 0.5 } else { 0.24 })), overlay: true })
+        v.row("shade", ui.Box { style: shade, w: .Fill, h: .Fill }) { mut v =>
+            v.on_click(.KeepRecording)
+            v.describe_label("Cancel")
+        }
+        v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let st = v.style(ui.Style { overlay: true, bg: .Some(p.card), border: .Some(p.line), border_w: 1.0, radius: CARD_RADIUS, squircle: true, shadow_blur: 32.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.5 } else { 0.18 } })
+            v.col("card", ui.Box { style: st, w: .Fixed(400.0), h: .Hug, pad: ui.Insets.all(24.0) }) { mut v =>
+                v.describe_dialog()
+                // Keys bound behind the shade do not reach a dialog, so this one is bound in it.
+                v.key(.Escape, ui.Mods {}, .KeepRecording)
+                text_fill(mut v, "ask", "Delete “${s.called(s.doomed)}”?", HEADING, p.ink)
+                v.describe_heading()
+                gap_h(mut v, "g1", 6.0)
+                text_fill(mut v, "what", "The recording, its notes and its finished audio move to the Trash.", BODY, p.soft)
+                let stays = if link { "The published episode stays online." } else if pending { "It may already be online. This does not take it down." } else if exported { "The files you exported stay where they are." } else { "" }
+                if stays.len > 0 { gap_h(mut v, "g2", 8.0); text_fill(mut v, "stays", stays, BODY, p.soft) }
+                gap_h(mut v, "g3", 20.0)
+                v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+                    button(mut v, "keep", "Cancel", .Plain, p, .KeepRecording)
+                    button(mut v, "do", "Delete", .Primary, p, .Delete)
+                }
+            }
+        }
+    }
+}
+
+/// One theme, shown as a piece of its landscape over its name.
+fn swatch(mut v: ui.View<Msg>, i: u64, look: Look, on: Look, art: ui.ImageId, p: Palette) {
+    let chosen = look == on
+    let ring = v.style(ui.Style { border: .Some(if chosen { p.ember } else { ui.Color.clear() }), hover_border: .Some(if chosen { p.ember } else { p.faint }), border_w: 2.0, radius: 13.0, squircle: true })
+    let face = v.style(ui.Style { bg: .Some(p.paper), border: .Some(p.line), border_w: 1.0, radius: 9.0, squircle: true, clip_children: true })
+    v.col_ix(i, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+        v.on_click(.SetLook(look))
+        v.describe_radio(chosen)
+        v.describe_label(look.name())
+        v.row("ring", ui.Box { style: ring, w: .Fixed(SWATCH_W), h: .Fixed(SWATCH_H), align: .Center, justify: .Center }) { mut v =>
+            v.stack("face", ui.Box { style: face, w: .Fixed(SWATCH_W - 8.0), h: .Fixed(SWATCH_H - 8.0) }) { mut v => if art.raw != 0 { v.image("sky", ui.Size.new(SWATCH_W - 8.0, SWATCH_H - 8.0), art); v.decorative() } }
+        }
+        text(mut v, "name", look.name(), if chosen { LABEL } else { ui.Font { face: 0, ..LABEL } }, if chosen { p.ink } else { p.soft })
+    }
+}

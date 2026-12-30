@@ -1,0 +1,187 @@
+/// Tests for the parts of the window that decide something. Run with `blood test`.
+namespace studio
+
+test "clock shows hours only when there are some" {
+    assert clock(0) == "0:00"
+    assert clock(1872900) == "31:12"
+    assert clock(4120000) == "1:08:40"
+    assert clock_fine(1872900) == "31:12.9"
+    assert clock(-5) == "0:00"
+}
+
+test "lengths read as words" {
+    assert length_words(2273000) == "38 min"
+    assert length_words(3600000) == "1 hr"
+    assert length_words(4260000) == "1 hr 11 min"
+}
+
+test "dates survive a round trip and refuse days that do not exist" {
+    assert day_text(day_number("2026-12-20") ?? 0) == "2026-12-20"
+    assert day_text((day_number("2027-01-03") ?? 0) - 7) == "2026-12-27"
+    assert day_number("2028-02-29") is .Some(_)
+    assert day_number("2026-02-29") is .None
+    assert day_number("2026-13-01") is .None
+    assert day_number("20-12-2026") is .None
+    assert weekday(day_number("2026-12-20") ?? 0) == "Sunday"
+    assert day_words("2026-12-20") == "December 20, 2026"
+    assert day_words("") == "No date"
+}
+
+test "a day or a file name stands in for a missing title" {
+    assert name_of("", "", "Sunday service.m4a") == "Sunday service"
+    assert name_of("", "", "Mark 4. Peace be still") == "Mark 4. Peace be still"
+    assert name_of("Peace", "2026-12-20", "x.mp3") == "Peace"
+    assert name_of("", "2026-12-20", "x.mp3") == "Sunday, Dec 20"
+}
+
+test "an edge keeps the sermon at least a minute long and inside the recording" {
+    let s = State {}
+    s.ep.duration = 600000
+    s.start = 60000
+    s.end = 300000
+    s.move_edge(.Start, 290000)
+    assert s.start == 240000
+    s.move_edge(.End, 0)
+    assert s.end == 300000
+    s.move_edge(.End, 900000)
+    assert s.end == 600000
+    s.move_edge(.Start, -10)
+    assert s.start == 0
+}
+
+test "worker stages map to steps" {
+    assert stage_of("Finding the sermon") == .Some(1)
+    assert stage_of("Checking loudness and peaks") == .Some(2)
+    assert stage_of("Writing the title and description") == .Some(4)
+    assert stage_of("Downloading audio from YouTube") == .Some(0)
+    assert stage_of("Publishing to Castos and checking the public feed") is .None
+}
+
+test "typing, selecting and undo" {
+    let a = Area.of("Peace")
+    assert a.apply(.Insert(" be still"))
+    assert a.text == "Peace be still"
+    let _ = a.apply(.Pick { from: 0, to: 5 })
+    assert a.selected() == "Peace"
+    assert a.apply(.Insert("Now"))
+    assert a.text == "Now be still"
+    assert a.caret == 3
+    assert a.apply(.Undo)
+    assert a.text == "Peace be still"
+    assert a.apply(.Undo)
+    assert a.text == "Peace"
+    assert a.apply(.Redo)
+    assert a.text == "Peace be still"
+}
+
+test "letters typed in a row undo together" {
+    let a = Area.of("")
+    for x in ["a", "m", "e", "n"] { let _ = a.apply(.Insert(x.clone())) }
+    assert a.apply(.Undo)
+    assert a.text == ""
+    assert !a.apply(.Undo)
+}
+
+test "text an input method is composing is not part of the notes yet" {
+    let a = Area.of("caf")
+    assert !a.apply(.Compose("é"))
+    assert a.text == "caf"
+    assert a.apply(.Insert("é"))
+    assert a.text == "café"
+    assert a.mark == ""
+}
+
+test "every theme is found again by the name it is saved under" {
+    for look in LOOKS { assert look_named(look.id()) == look }
+    assert look_named("light") == Look.FirstLight
+    assert look_named("dark") == Look.Vespers
+    assert look_named("no such theme") == Look.System
+    assert Look.System.shown(true).dark()
+    assert !Look.System.shown(false).dark()
+}
+
+test "a landscape keeps clear of the words on its left" {
+    for look in LOOKS {
+        if look is .System || !look.scenic() { continue }
+        let pic = paint(look, .Band, 400.0, SKY_BAND, 8, 5)
+        let (left, right): (u64, u64) = (0, 0)
+        for y in 0..pic.h { for x in 0..pic.w {
+            if pic.rgba[(y * pic.w + x) * 4 + 3] > 0 { if x < pic.w / 3 { left += 1 } else { right += 1 } }
+        } }
+        assert left == 0
+        assert right > 0
+    }
+}
+
+test "suggestions come from earlier recordings, once each" {
+    let s = State {}
+    for name in ["Ana", "Miriam", "Ana", "Andrew", ""] { s.rows.push(Row { speaker: name.clone(), series: "Waiting Well" }) }
+    assert s.suggestions(.Speaker).len() == 3
+    s.speaker = "an"
+    assert s.suggestions(.Speaker).len() == 2
+    s.speaker = "Ana"
+    assert s.suggestions(.Speaker).len() == 0
+    let groups = s.groups()
+    assert groups.len() == 1
+    assert groups[0].1 == 5
+}
+
+test "credits list only what was filled in" {
+    let s = State {}
+    assert s.credits() == ""
+    s.speaker = " Ana "
+    s.passage = "Ruth 2"
+    assert s.credits() == "Speaker: Ana\nScripture: Ruth 2"
+}
+
+/// Takes what the pointer asked for, without a worker behind it.
+priv fn hear_test(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match m {
+        .AskDelete(key) => s.doomed = move key
+        .OpenKey(key) => s.key = move key
+        .KeepRecording => s.doomed = ""
+        _ => {}
+    }
+    c
+}
+
+priv fn draw_test(s: State, mut v: ui.View<Msg>) {
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        shell(mut v, s, Art { bare: true }, s.look.palette())
+        if s.doomed.len > 0 { deleting(mut v, s, s.look.palette()) }
+    }
+}
+
+priv fn press_test(mut scene: ui.Scene<Msg>, mut host: ui.FakeShell, mut s: State, x: f32, y: f32) {
+    scene.input_with(mut s, ui.Input.Move { x, y }, draw_test, hear_test)
+    let _ = scene.step_with(s, mut host, ui.OutlineText {}, draw_test)
+    scene.input_with(mut s, ui.Input.Down { x, y }, draw_test, hear_test)
+    scene.input_with(mut s, ui.Input.Up { x, y }, draw_test, hear_test)
+    let _ = scene.step_with(s, mut host, ui.OutlineText {}, draw_test)
+}
+
+test "the trash shows on the row under the pointer, asks first and does not open the recording" {
+    let s = State { greeted: true, look: .PlainLight }
+    s.rows = [Row { id: "one", title: "Peace", day: "2026-12-20" }, Row { id: "two", title: "Rest", day: "2026-12-13" }]
+    let scene = ui.Scene.open<Msg>(4096, 1280.0, 840.0)
+    let host = ui.FakeShell {}
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut host, ui.OutlineText {}, draw_test)
+    let row = spot(["home", "page", "in", "rows"]).child("row").index(1)
+    let bin = row.child("day").child("delete")
+    assert scene.slab.shown.find(bin) is .None
+    let .Some(at) = scene.slab.shown.find(row) else { assert false; return }
+    let r = scene.slab.shown.presented[at]
+    scene.input_with(mut s, ui.Input.Move { x: r.x + 300.0, y: r.y + 20.0 }, draw_test, hear_test)
+    let _ = scene.step_with(s, mut host, ui.OutlineText {}, draw_test)
+    let .Some(b) = scene.slab.shown.find(bin) else { assert false; return }
+    let hit = scene.slab.shown.presented[b]
+    press_test(mut scene, mut host, mut s, hit.x + 15.0, hit.y + 15.0)
+    assert s.doomed == "two"
+    assert s.key == ""
+    // A press on the question itself changes nothing, and one outside it cancels.
+    press_test(mut scene, mut host, mut s, 640.0, 350.0)
+    assert s.doomed == "two"
+    press_test(mut scene, mut host, mut s, 400.0, 700.0)
+    assert s.doomed == ""
+}

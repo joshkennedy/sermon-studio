@@ -1,0 +1,151 @@
+/// The finished episode, and where it goes.
+namespace studio
+
+const COVER_W: f32 = 148.0
+/// The width of the player's position bar.
+const BAR_W: f32 = NOTES_W - 2.0 * NOTES_IN - COVER_W - 78.0
+
+fn publish(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    v.row("publish", ui.Box { w: .Fixed(PAGE_W), h: .Fill, gap: 16.0 }) { mut v =>
+        let card = card_style(mut v, p)
+        v.col("episode", ui.Box { style: card, w: .Fixed(NOTES_W), h: .Fill }) { mut v =>
+            v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 24.0, pad: ui.Insets.all(NOTES_IN) }) { mut v =>
+                cover(mut v, "cover", art.cover, COVER_W, p)
+                v.col("about", ui.Box { w: .Fill, h: .Fixed(COVER_W) }) { mut v =>
+                    text_fill(mut v, "title", if s.title.len > 0 { s.title } else { "Untitled" }, TITLE, p.ink)
+                    gap_h(mut v, "g", 4.0)
+                    let facts = day_words(s.day)
+                    text_line(mut v, "sub", if s.speaker.len > 0 { "${s.speaker}  ·  $facts" } else { facts }, BODY, p.soft, NOTES_W - COVER_W - 2.0 * NOTES_IN - 24.0)
+                    push_h(mut v, "between")
+                    player(mut v, s, p)
+                }
+            }
+            hairline(mut v, "rule", p)
+            v.scroll("notes", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(NOTES_IN, 24.0) }) { mut v =>
+                text_fill(mut v, "text", s.notes.text, WRITING, p.ink)
+                let credits = s.credits()
+                if credits.len > 0 { gap_h(mut v, "g", 20.0); text_fill(mut v, "credits", credits, WRITING, p.soft) }
+            }
+        }
+        v.col("where", ui.Box { style: card, w: .Fill, h: .Hug, pad: ui.Insets.all(24.0) }) { mut v =>
+            if s.published() { live(mut v, s, p) }
+            else if s.ep.pending { unsure(mut v, s, p) }
+            else { choose(mut v, s, p) }
+        }
+    }
+}
+
+/// Cover art, or a quiet stand-in when none is set.
+fn cover(mut v: ui.View<Msg>, key: str, image: ui.ImageId, size: f32, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.well), radius: std.num.max<f32>(size * 0.06, 8.0), squircle: true, clip_children: true })
+    v.stack(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        if image.raw != 0 {
+            v.image("art", ui.Size.new(size, size), image)
+            v.describe_image("Cover art")
+        } else {
+            v.row("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => symbol(mut v, "icon", "photo", size * 0.14, p.faint) }
+        }
+    }
+}
+
+priv fn player(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let here = s.player.sound is .Finished
+    let at = if here { s.player.at } else { 0 }
+    let total = std.num.max<i64>(s.ep.length, 1)
+    v.key(.Space, ui.Mods {}, .Play)
+    v.row("player", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, gap: 14.0 }) { mut v =>
+        play_button(mut v, "play", here && s.player.playing, 40.0, p, .Play)
+        v.col("time", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            let track = v.style(ui.Style { bg: .Some(p.rest), corners: .Capsule })
+            let fill = v.style(ui.Style { bg: .Some(p.primary), corners: .Capsule })
+            v.stack("hit", ui.Box { w: .Fill, h: .Fixed(14.0) }) { mut v =>
+                v.describe_label("Position in the episode")
+                v.on_drag { ev => .Some(.DragWave(ev)) }
+                v.row("rest", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => v.rect("track", ui.Box { style: track, w: .Fill, h: .Fixed(4.0) }) }
+                v.row("done", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                    v.rect("fill", ui.Box { style: fill, w: .Fixed(BAR_W * at.to_f32() / total.to_f32()), h: .Fixed(4.0) })
+                }
+            }
+            v.row("numbers", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                text(mut v, "at", clock(at), SMALL, p.faint)
+                push(mut v, "between")
+                text(mut v, "total", clock(s.ep.length), SMALL, p.faint)
+            }
+        }
+    }
+}
+
+priv fn choose(mut v: ui.View<Msg>, s: State, p: Palette) {
+    text(mut v, "ask", "Publish or export", HEADING, p.ink)
+    v.describe_heading()
+    gap_h(mut v, "g1", 14.0)
+    if s.castos.connected {
+        place(mut v, "castos", "Castos", "Publishes to your podcast", s.host is .Castos, .SetHost(.Castos), p)
+        gap_h(mut v, "g2", 8.0)
+    }
+    place(mut v, "files", "Export files", "Saves the MP3, notes and transcript", s.host is .Files, .SetHost(.Files), p)
+    let wants: Vec<(str, Step)> = []
+    if s.edited() { wants.push(("The trim changed. Update the draft.", .Trim)) }
+    if s.title.trim().len == 0 { wants.push(("Add a title", .Notes)) }
+    if day_number(s.day) is .None { wants.push(("Add the date it was preached", .Notes)) }
+    if s.notes.text.trim().len == 0 { wants.push(("Add notes", .Notes)) }
+    if wants.len() > 0 || !s.castos.connected || (s.host is .Files && s.ep.exported.len > 0) { gap_h(mut v, "g3", 10.0) }
+    let over = v.style(ui.Style { hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover), radius: 6.0 })
+    for i in 0..wants.len() {
+        let (words, step) = wants[i].clone()
+        v.row_at("want", i, ui.Box { style: over, w: .Fill, h: .Fixed(30.0), align: .Center, gap: 8.0, pad: ui.Insets { right: 6.0 } }) { mut v =>
+            v.on_click(.SetStep(step))
+            v.describe_label(words)
+            symbol(mut v, "icon", "exclamationmark.circle", 13.0, p.ember)
+            text(mut v, "t", words, SMALL, p.ink)
+            push(mut v, "between")
+            symbol(mut v, "go", "chevron.right", 9.0, p.faint)
+        }
+    }
+    if s.host is .Files && s.ep.exported.len > 0 { wide_button(mut v, "show", "Show in Finder", .Plain, p, .Reveal, true) }
+    if !s.castos.connected {
+        wide_button(mut v, "connect", "Connect Castos", .Quiet, p, .Go(.Settings), true)
+    }
+}
+
+/// One destination. The whole row is the choice.
+priv fn place(mut v: ui.View<Msg>, key: str, name: str, about: str, on: bool, move msg: Msg, p: Palette) {
+    let st = v.style(ui.Style {
+        bg: .Some(if on { p.card.mix_srgb(p.well, 0.75) } else { p.card }), hover_bg: .Some(if on { p.card.mix_srgb(p.well, 0.75) } else { p.hover }), pressed_bg: .Some(p.hover)
+        border: .Some(if on { p.line.mix_srgb(p.faint, 0.6) } else { p.line }), border_w: 1.0, radius: 11.0, squircle: true
+    })
+    v.row(key, ui.Box { style: st, w: .Fill, h: .Fixed(64.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_radio(on)
+        v.describe_label(name)
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+            text(mut v, "name", name, if on { LABEL } else { ui.Font { face: 0, ..LABEL } }, p.ink)
+            text(mut v, "about", about, SMALL, p.soft)
+        }
+        radio_dot(mut v, "dot", on, p)
+    }
+}
+
+fn radio_dot(mut v: ui.View<Msg>, key: str, on: bool, p: Palette) {
+    let ring = v.style(ui.Style { bg: .Some(if on { p.primary } else { p.card }), border: .Some(if on { p.primary } else { p.faint }), border_w: 1.5, corners: .Circle })
+    let dot = v.style(ui.Style { bg: .Some(p.on_primary), corners: .Circle })
+    v.row(key, ui.Box { style: ring, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
+        if on { v.rect("in", ui.Box { style: dot, w: .Fixed(7.0), h: .Fixed(7.0) }) }
+    }
+}
+
+priv fn live(mut v: ui.View<Msg>, s: State, p: Palette) {
+    text(mut v, "ask", "It’s live", HEADING, p.ink)
+    v.describe_heading()
+    gap_h(mut v, "g1", 6.0)
+    text_fill(mut v, "sub", "Castos has the episode, and it’s in your public feed. Podcast apps pick it up over the next few hours.", BODY, p.soft)
+    gap_h(mut v, "g2", 18.0)
+    wide_button(mut v, "copy", "Copy link", .Plain, p, .CopyLink, true)
+}
+
+priv fn unsure(mut v: ui.View<Msg>, s: State, p: Palette) {
+    text(mut v, "ask", "Let’s check that it arrived", HEADING, p.ink)
+    v.describe_heading()
+    gap_h(mut v, "g1", 6.0)
+    text_fill(mut v, "sub", if s.ep.error.len > 0 { s.ep.error } else { "The upload started but never confirmed. Check the public feed before you send it again." }, BODY, p.soft)
+}

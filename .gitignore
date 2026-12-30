@@ -12,3 +12,5 @@ build/
 *.dmg
 *.gguf
 *.onnx
+# Screenshots and scores from design reviews stay on the machine that made them.
+ui-council/

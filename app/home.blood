@@ -1,0 +1,133 @@
+/// The first screen: a place to drop a recording, and the recordings so far.
+namespace studio
+
+const PAGE_W: f32 = 944.0
+
+/// One line of text, shortened with an ellipsis when it would not fit `w`.
+fn text_line(mut v: ui.View<Msg>, key: str, words: str, font: ui.Font, color: ui.Color, w: f32) {
+    if v.measure_text(words, font) <= w { text(mut v, key, words, font, color); return }
+    let end = words.len
+    while end > 0 && v.measure_text("${words[0..end]}…", font) > w { end = ui.prev_utf8_cluster(words, 0, end) }
+    text(mut v, key, "${words[0..end].trim()}…", font, color)
+}
+
+fn home(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    if !s.greeted { v.spacer("loading", .Fill, .Fill); return }
+    v.scroll("home", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.stack("page", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            landscape(mut v, art)
+            v.col("in", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets { top: 52.0, bottom: 48.0 } }) { mut v =>
+                welcome(mut v, s, p)
+                if s.rows.len() > 0 { library(mut v, s, p) }
+            }
+        }
+    }
+}
+
+priv fn welcome(mut v: ui.View<Msg>, s: State, p: Palette) {
+    v.col("welcome", ui.Box { w: .Fixed(PAGE_W), h: .Hug }) { mut v =>
+        let setup = !s.models.usable
+        text(mut v, "head", if s.hovering { "Let go to start" } else if setup { "One thing before you start" } else { "Drop in Sunday’s recording" }, DISPLAY, p.ink)
+        v.describe_heading()
+        gap_h(mut v, "g1", 8.0)
+        let sub = if setup { "Sermon Studio listens and writes on this computer.\nChoose the two models it should use." }
+            else { "It finds the sermon, levels the sound and drafts the notes.\nYou check the trim and the notes, then publish." }
+        text(mut v, "sub", sub, ui.Font { size_pt: 15.0, line_height: 22.0 }, p.soft)
+        gap_h(mut v, "g2", 24.0)
+        v.row("ways", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            if setup { button(mut v, "setup", "Choose models", .Primary, p, .Go(.Settings)); return }
+            if s.importing { button(mut v, "choose", "Adding…", .Primary, p, .Choose, "", false) }
+            else if s.link.trim().len > 0 { button(mut v, "use", "Import link", .Primary, p, .UseLink) }
+            else { button(mut v, "choose", "Choose file", .Primary, p, .Choose) }
+            input(mut v, s, .Link, "link", "Or paste a YouTube link", .Fixed(270.0), p, "link") { mut _v => }
+        }
+    }
+}
+
+fn status_of(r: Row) -> (str, bool) {
+    if r.busy { (if r.stage.len > 0 { r.stage.clone() } else { "Working" }, true) }
+    else if r.pending { ("Check publishing", true) }
+    else if r.link.len > 0 { ("Published", false) }
+    else if r.error.len > 0 { ("Needs attention", true) }
+    else if r.exported.len > 0 { ("Exported", false) }
+    else if r.sha.len > 0 { ("Draft", false) }
+    else { ("Check the trim", true) }
+}
+
+fn matches(r: Row, find: str) -> bool {
+    let want = find.trim().lower()
+    want.len == 0 || "${r.title} ${r.name} ${r.speaker} ${r.series} ${r.day} ${day_words(r.day)}".lower().contains(want)
+}
+
+fn Shelf.holds(x: Shelf, r: Row) -> bool {
+    let done = !r.busy && !r.pending && (r.link.len > 0 || (r.exported.len > 0 && r.error.len == 0))
+    match x { .All => true, .Open => !done, .Done => done }
+}
+
+priv fn State.count(s: State, shelf: Shelf) -> u64 {
+    let n: u64 = 0
+    for r in s.rows { if shelf.holds(r) { n += 1 } }
+    n
+}
+
+priv fn library(mut v: ui.View<Msg>, s: State, p: Palette) {
+    v.col("bar", ui.Box { w: .Fixed(PAGE_W), h: .Hug, pad: ui.Insets { top: 34.0 } }) { mut v =>
+        v.row("shelves", ui.Box { w: .Fill, h: .Fixed(TABS_H) }) { mut v =>
+            let on: u64 = match s.shelf { .All => 0, .Open => 1, .Done => 2 }
+            tabs(mut v, "tabs", ["All", "To finish", "Published"], [s.rows.len(), s.count(.Open), s.count(.Done)], on, [true, true, true], p) { i =>
+                .SetShelf(if i == 0 { .All } else if i == 1 { .Open } else { .Done })
+            }
+        }
+        hairline(mut v, "line", p)
+    }
+    let drawn: u64 = 0
+    v.col("rows", ui.Box { w: .Fixed(PAGE_W + 24.0), h: .Hug, pad: ui.Insets { top: 6.0 } }) { mut v =>
+        for i in 0..s.rows.len() {
+            if !s.shelf.holds(s.rows[i]) || !matches(s.rows[i], s.search) { continue }
+            entry(mut v, i, s.rows[i], p)
+            drawn += 1
+        }
+        if drawn == 0 {
+            v.row("none", ui.Box { w: .Fill, h: .Fixed(96.0), align: .Center, justify: .Center }) { mut v =>
+                text(mut v, "t", if s.search.trim().len > 0 { "No recordings match “${s.search}”" } else if s.shelf is .Open { "Nothing left to finish" } else { "Nothing published yet" }, BODY, p.soft)
+            }
+        }
+    }
+}
+
+/// One recording on one line: its shape, its name, who spoke, where it stands and when.
+priv fn entry(mut v: ui.View<Msg>, i: u64, r: Row, p: Palette) {
+    let hover = v.style(ui.Style { hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover), radius: 10.0, squircle: true })
+    v.row_at("row", i, ui.Box { style: hover, w: .Fill, h: .Fixed(54.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        let over = v.hover_within(v.scope_id())
+        v.on_click(.OpenKey(r.id.clone()))
+        let title = name_of(r.title, r.day, r.name)
+        v.describe_label(title)
+        // Finished recordings step back, so the ones that need work stand out.
+        wave_thumb(mut v, "wave", r, 128.0, 26.0, if Shelf.Done.holds(r) { 0.5 } else { 1.0 }, p)
+        gap_w(mut v, "g1", 20.0)
+        let font = ui.Font { size_pt: 14.0, ..LABEL }
+        v.row("title", ui.Box { w: .Fixed(270.0), h: .Hug }) { mut v => text_line(mut v, "t", title, font, p.ink, 260.0) }
+        v.row("speaker", ui.Box { w: .Fixed(170.0), h: .Hug }) { mut v => if r.speaker.len > 0 { text_line(mut v, "t", r.speaker, BODY, p.soft, 160.0) } }
+        text(mut v, "time", length_words(if r.length > 0 { r.length } else { r.duration }), BODY, p.faint)
+        push(mut v, "between")
+        let (status, active) = status_of(r)
+        chip(mut v, "status", status, active, p)
+        v.row("day", ui.Box { w: .Fixed(66.0), h: .Fill, align: .Center, justify: .End }) { mut v =>
+            if over && !r.busy { icon_button(mut v, "delete", "trash", "Delete…", 13.0, p, .AskDelete(r.id.clone()), 30.0); return }
+            text(mut v, "t", if r.day.len > 0 { day_words(r.day, true) } else { "" }, SMALL, p.faint)
+        }
+    }
+}
+
+/// A small label. One that asks for something carries a mark.
+fn chip(mut v: ui.View<Msg>, key: str, words: str, active: bool, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(if active { p.ember.with_alpha(if p.dark { 0.22 } else { 0.13 }) } else { ui.Color.clear() }), corners: .Capsule })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(24.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        if active {
+            let dot = v.style(ui.Style { bg: .Some(p.ember), corners: .Circle })
+            v.rect("dot", ui.Box { style: dot, w: .Fixed(6.0), h: .Fixed(6.0) })
+        }
+        text(mut v, "t", words, if active { ui.Font { face: 1, ..SMALL } } else { SMALL }, if active { p.ink } else { p.soft })
+    }
+}

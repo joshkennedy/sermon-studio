@@ -1,0 +1,198 @@
+/// Everything that is set once: bumpers, artwork, note style, hosts and models.
+namespace studio
+
+const SET_W: f32 = 680.0
+
+/// Kept free on every row of this section, so its buttons line up.
+const USE_W: f32 = 152.0
+
+fn settings(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    v.stack("view", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.scroll("settings", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("page", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets { top: 20.0, bottom: 64.0 } }) { mut v =>
+                if !s.models.usable { models(mut v, s, p) }
+                appearance(mut v, s, art, p)
+                section(mut v, "media", "Bumpers and cover", "New episodes start with what you use by default. You can turn either bumper off while you trim.", p) { mut v =>
+                    clip_row(mut v, "intro", "Intro", s.media.intro, .Intro, s, p)
+                    rule(mut v, "r1", p)
+                    clip_row(mut v, "outro", "Outro", s.media.outro, .Outro, s, p)
+                    rule(mut v, "r2", p)
+                    setting(mut v, "cover", 72.0) { mut v =>
+                        cover(mut v, "art", art.show, 48.0, p)
+                        gap_w(mut v, "g", 8.0)
+                        named(mut v, "Cover", if s.media.cover.available { "Square artwork, used for new episodes" } else { "A square JPG or PNG, 1400 to 3000 pixels wide" }, p)
+                        if s.media.cover.available { icon_button(mut v, "drop", "trash", "Remove", 14.0, p, .DropMedia(.Cover)); gap_w(mut v, "g0", 4.0) }
+                        button(mut v, "pick", if s.media.cover.available { "Replace" } else { "Choose file" }, .Plain, p, .PickMedia(.Cover))
+                        if s.media.intro.available || s.media.outro.available { gap_w(mut v, "slot", USE_W) }
+                    }
+                }
+                section(mut v, "notes", "Notes", "How the first draft is written. You can edit every word afterward.", p) { mut v =>
+                    setting(mut v, "length", 64.0) { mut v =>
+                        named(mut v, "Length", ["2 short paragraphs", "4 paragraphs", "6 paragraphs"][length_at(s.prefs.values.length)], p)
+                        segments(mut v, "pick", ["Brief", "Standard", "Detailed"], length_at(s.prefs.values.length), [true, true, true], 84.0, p) { i => .SetLength(i) }
+                    }
+                    rule(mut v, "r1", p)
+                    setting(mut v, "scripture", 64.0) { mut v =>
+                        named(mut v, "Scripture list", ["Leave it out", "Books and chapters", "Verses the transcript confirms"][scripture_at(s.prefs.values.scripture)], p)
+                        segments(mut v, "pick", ["None", "Chapters", "Verses"], scripture_at(s.prefs.values.scripture), [true, true, true], 84.0, p) { i => .SetScripture(i) }
+                    }
+                    rule(mut v, "r2", p)
+                    v.col("guidance", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 24.0, right: 24.0, top: 16.0, bottom: 18.0 } }) { mut v =>
+                        v.row("head", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center }) { mut v =>
+                            text(mut v, "name", "Instructions for the writer", LABEL, p.ink)
+                            push(mut v, "between")
+                            if !std.bytes.eq(s.guidance.text, s.prefs.defaults.guidance) { button(mut v, "reset", "Reset", .Quiet, p, .ResetGuidance) }
+                        }
+                        gap_h(mut v, "g", 4.0)
+                        let box = frame_style(mut v, s.guidance.focused, p)
+                        v.col("box", ui.Box { style: box, w: .Fill, h: .Hug, pad: ui.Insets.xy(FIELD_IN, 8.0) }) { mut v =>
+                            area(mut v, "text", "Instructions for the writer", s.guidance, .Guidance, SET_W - 48.0 - 2.0 * FIELD_IN, 63.0, BODY, p)
+                        }
+                    }
+                }
+                hosts(mut v, s, p)
+                if s.models.usable { models(mut v, s, p) }
+            }
+        }
+        fade(mut v, "more", p.paper, 28.0)
+    }
+}
+
+fn length_at(name: str) -> u64 { if std.bytes.eq(name, "brief") { 0 } else if std.bytes.eq(name, "standard") { 1 } else { 2 } }
+fn scripture_at(name: str) -> u64 { if std.bytes.eq(name, "none") { 0 } else if std.bytes.eq(name, "chapters") { 1 } else { 2 } }
+
+priv fn section(mut v: ui.View<Msg>, key: str, name: str, about: str, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fixed(SET_W), h: .Hug, pad: ui.Insets { top: 12.0, bottom: 14.0 } }) { mut v =>
+        text(mut v, "name", name, HEADING, p.ink)
+        v.describe_heading()
+        gap_h(mut v, "g1", 2.0)
+        text(mut v, "about", about, SMALL, p.soft)
+        gap_h(mut v, "g2", 12.0)
+        let card = card_style(mut v, p)
+        v.col("card", ui.Box { style: card, w: .Fill, h: .Hug }) { mut v => body(mut v) }
+    }
+}
+
+/// Every theme as a piece of its landscape, with the name of the one in use.
+priv fn appearance(mut v: ui.View<Msg>, s: State, art: Art, p: Palette) {
+    section(mut v, "look", "Appearance", "Each theme brings its own sky, and the colors your audio is drawn in.", p) { mut v =>
+        v.col("themes", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 24.0, right: 24.0, top: 16.0, bottom: 6.0 } }) { mut v =>
+            for row in 0..2u64 {
+                v.row_ix(row, ui.Box { w: .Fill, h: .Hug, gap: 12.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+                    for i in row * 4..row * 4 + 4 { swatch(mut v, i, LOOKS[i], s.look, art.swatches[i], p) }
+                }
+            }
+        }
+    }
+}
+
+priv fn setting(mut v: ui.View<Msg>, key: str, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: 4.0, pad: ui.Insets { left: 24.0, right: 24.0 } }) { mut v => body(mut v) }
+}
+
+priv fn rule(mut v: ui.View<Msg>, key: str, p: Palette) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(1.0), pad: ui.Insets { left: 24.0 } }) { mut v => hairline(mut v, "line", p) }
+}
+
+priv fn named(mut v: ui.View<Msg>, name: str, about: str, p: Palette) {
+    v.col("named", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+        text(mut v, "name", name, LABEL, p.ink)
+        text_line(mut v, "about", about, SMALL, p.soft, 330.0)
+    }
+}
+
+priv fn clip_row(mut v: ui.View<Msg>, key: str, name: str, clip: Clip, kind: Kind, s: State, p: Palette) {
+    setting(mut v, key, 64.0) { mut v =>
+        named(mut v, name, if clip.available { "${clip.name}  ·  ${clock(clip.length)}" } else { "An MP3, M4A or WAV of up to a minute or so" }, p)
+        if clip.available {
+            let on = s.player.playing && s.player.sound == .Bumper(kind)
+            icon_button(mut v, "play", if on { "pause.fill" } else { "play.fill" }, if on { "Pause" } else { "Listen" }, 12.0, p, .PlayBumper(kind))
+            icon_button(mut v, "drop", "trash", "Remove", 14.0, p, .DropMedia(kind))
+            gap_w(mut v, "g0", 4.0)
+        }
+        button(mut v, "pick", if clip.available { "Replace" } else { "Choose file" }, .Plain, p, .PickMedia(kind))
+        if s.media.intro.available || s.media.outro.available {
+            v.row("slot", ui.Box { w: .Fixed(USE_W), h: .Hug, align: .Center, justify: .End, gap: 6.0 }) { mut v =>
+                if !clip.available { return }
+                text(mut v, "scope", "Use by default", LABEL, p.soft)
+                switch(mut v, "use", "Add ${name.lower()} to new episodes", clip.enabled, p, .UseMedia(kind), false)
+            }
+        }
+    }
+}
+
+priv fn hosts(mut v: ui.View<Msg>, s: State, p: Palette) {
+    section(mut v, "hosts", "Castos", "Publish straight to your podcast. Any other host works through Export files.", p) { mut v =>
+        if s.castos.connected {
+            setting(mut v, "on", 64.0) { mut v =>
+                named(mut v, "Connected to podcast ${s.castos.podcast}", s.castos.feed, p)
+                button(mut v, "off", "Disconnect", .Plain, p, .Disconnect)
+            }
+            return
+        }
+        v.col("form", ui.Box { w: .Fill, h: .Hug, gap: FORM_GAP, pad: ui.Insets.all(24.0) }) { mut v =>
+            v.row("ids", ui.Box { w: .Fill, h: .Hug, gap: FIELD_GAP }) { mut v =>
+                named_input(mut v, s, .Podcast, "12345", .Fixed(150.0), p)
+                named_input(mut v, s, .Feed, "https://feeds.castos.com/…", .Fill, p)
+            }
+            v.row("key", ui.Box { w: .Fill, h: .Hug, gap: FIELD_GAP, align: .End }) { mut v =>
+                named_input(mut v, s, .Token, "Paste it from your Castos account", .Fill, p)
+                button(mut v, "go", "Connect", .Primary, p, .Connect, "", s.can_connect())
+            }
+            text(mut v, "where", "The token is kept in your keychain.", SMALL, p.faint)
+        }
+    }
+}
+
+fn gigabytes(bytes: i64) -> str {
+    let tenths = (bytes + 50000000) / 100000000
+    "${tenths / 10}.${tenths % 10} GB"
+}
+
+priv fn models(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let m = s.models
+    section(mut v, "models", "Models", "They run on this computer, so nothing you record leaves it.", p) { mut v =>
+        let working = m.phase is "speech" | "notes" | "installing" | "checking" | "pausing"
+        // A development copy brings its own models, so there is nothing to pick.
+        if m.voices.len() > 0 {
+            choices(mut v, "voices", "Transcription", m.voices, s.voice, !working, p) { move id => .PickVoice(move id) }
+            rule(mut v, "r1", p)
+            choices(mut v, "writers", "Notes", m.writers, s.writer, !working, p) { move id => .PickWriter(move id) }
+            rule(mut v, "r2", p)
+        }
+        setting(mut v, "state", 64.0) { mut v =>
+            let same = std.bytes.eq(s.voice, m.voice) && std.bytes.eq(s.writer, m.writer)
+            let (name, about) = match m.phase {
+                "ready" => ("Ready", "Both models are installed")
+                "speech" => ("Downloading transcription", "${gigabytes(m.speech)} of ${gigabytes(m.speechSize)}")
+                "notes" => ("Downloading the notes writer", "${gigabytes(m.notes)} of ${gigabytes(m.notesSize)}")
+                "installing" => ("Installing", "Almost there")
+                "checking" => ("Checking", "Making sure both models are complete")
+                "pausing" | "paused" => ("Paused", "The download continues where it stopped")
+                "error" => ("The download stopped", if m.message.len > 0 { m.message.clone() } else { "Check your connection and try again" })
+                _ => ("Not downloaded yet", "${gigabytes(m.speechSize + m.notesSize)} in total")
+            }
+            named(mut v, name, about, p)
+            if m.phase is "speech" | "notes" { button(mut v, "pause", "Pause", .Plain, p, .PauseDownload) }
+            else if !working && !(m.phase is "ready" && same) { button(mut v, "get", if m.phase is "paused" { "Resume" } else if m.phase is "ready" { "Use these models" } else { "Download" }, .Primary, p, .Download) }
+        }
+    }
+}
+
+priv fn choices(mut v: ui.View<Msg>, key: str, name: str, list: Vec<Choice>, on: str, enabled: bool, p: Palette, pick: |move str| -> Msg) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: 16.0, bottom: 10.0 } }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(24.0), pad: ui.Insets.xy(24.0, 0.0) }) { mut v => text(mut v, "name", name, LABEL, p.ink) }
+        let hover = v.style(ui.Style { hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover) })
+        for i in 0..list.len() {
+            let c = list[i]
+            v.row_ix(i, ui.Box { style: hover, w: .Fill, h: .Fixed(36.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(24.0, 0.0) }) { mut v =>
+                if enabled { v.on_click(pick(c.id.clone())) }
+                let chosen = std.bytes.eq(c.id, on)
+                v.describe_radio(chosen)
+                v.describe_label(c.label)
+                radio_dot(mut v, "dot", chosen, p)
+                text(mut v, "t", c.label, BODY, p.ink)
+            }
+        }
+    }
+}

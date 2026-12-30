@@ -1,4 +1,8 @@
-"""Private loopback transport for a single Sermon Studio window."""
+"""Private transport for a single Sermon Studio window.
+
+The Swift window uses loopback HTTP. With --pipe, the Blood window uses JSON
+lines over stdin and stdout instead (see bridge.py).
+"""
 import fcntl
 import json
 import mimetypes
@@ -127,13 +131,20 @@ def schedule(folder, action, data):
         if day and date.fromisoformat(day).isoformat() != day:
             raise ValueError("Choose a valid date.")
         state.update(day=day, title=data["title"].strip(), description=data["description"].strip())
-        s.save(folder / "Episode.txt", state["title"] + "\n\n" + state["description"])
+        for key, _ in s.DETAILS:
+            # The Swift app does not send these, and must not clear them.
+            state[key] = " ".join(str(data.get(key, state.get(key, ""))).split())[:120]
+        s.save(folder / "Episode.txt", state["title"] + "\n\n" + s.full_notes(state))
     state.update(rev=state["rev"]+1, stage="", error="")
     if action == "save":
         write(folder, state)
         return
+    # Show notes someone has written or approved survive a new cut.
+    keep_notes = action == "edit" and bool(data.get("keepNotes")) and bool(state["title"])
     if action in ("scan", "edit"):
-        state.update(sha="", title="", description="", model="")
+        state.update(sha="", model="", exported="")
+        if not keep_notes:
+            state.update(title="", description="")
     if action == "scan":
         state.update(start=0, end=0, confident=False)
     if action in ("publish", "verify"):
@@ -163,7 +174,7 @@ def schedule(folder, action, data):
             if action in ("edit", "scan"):
                 with tempfile.TemporaryDirectory() as tmp:
                     s.render(folder, state, Path(tmp), update)
-            if action in ("draft", "edit", "scan"):
+            if action in ("draft", "edit", "scan") and not keep_notes:
                 s.draft(folder, state, update)
             elif action in ("publish", "verify"):
                 s.publish(folder, state, data.get("confirm"), update)
@@ -379,10 +390,20 @@ if __name__ == "__main__":
     ROOT.mkdir(parents=True, exist_ok=True)
     s.PODCAST.mkdir(exist_ok=True)
     guard = (ROOT / ".studio.lock").open("a")
-    fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        if "--pipe" in sys.argv:
+            print(json.dumps({"event":"fatal","error":"Sermon Studio is already open with this library."}), flush=True)
+            sys.exit(1)
+        raise
     if s.AV:
         from model_setup import Setup
         setup = s.models = Setup(s.HOME/"Models", s.HERE/"Models")
+    if "--pipe" in sys.argv:
+        import bridge
+        bridge.main(sys.modules[__name__])
+        sys.exit()
     web = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     web.address = "127.0.0.1:" + str(web.server_port)
     print("http://" + web.address + PREFIX, flush=True)
