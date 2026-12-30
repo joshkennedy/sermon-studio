@@ -22,6 +22,17 @@ mkdir -p "$app/Contents/MacOS" "$resources"
 cp studio.py local_models.py processing.py server.py bridge.py podcast_media.py youtube.py castos.py weekly.py "$resources/"
 swift Icon.swift
 iconutil -c icns build/Studio.iconset -o "$resources/Studio.icns"
+# The icon for macOS 26 and later. Only Xcode has the compiler for it.
+if actool=$(xcrun --find actool 2>/dev/null); then
+  rm -rf build/icon
+  mkdir -p build/icon
+  "$actool" build/Studio.icon --compile build/icon --app-icon Studio --platform macosx \
+    --minimum-deployment-target 15.0 --output-partial-info-plist build/icon/Info.plist \
+    --errors --output-format human-readable-text
+  cp build/icon/Assets.car "$resources/"
+else
+  echo "Xcode is not installed, so macOS 26 and later will show the icon on a gray plate." >&2
+fi
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -29,6 +40,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>app.sermonstudio.development</string>
 <key>CFBundleExecutable</key><string>Studio</string>
 <key>CFBundleIconFile</key><string>Studio</string>
+<key>CFBundleIconName</key><string>Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>

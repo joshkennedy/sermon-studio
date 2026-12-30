@@ -57,6 +57,7 @@ mkdir -p "$models" "$licenses" "$contents/MacOS"
   --exclude-module weekly --collect-binaries sherpa_onnx --paths "$base/Resources" \
   --distpath "$res" --workpath "$dist/py" --specpath "$dist" "$PWD/server.py"
 cp "$base/Resources"/{Studio.icns,studio.dylib} "$res/"
+if [[ -f "$base/Resources/Assets.car" ]]; then cp "$base/Resources/Assets.car" "$res/"; fi
 if [[ "${1:-}" != --small ]]; then
   cp "$dist"/deps/sherpa-onnx-nemo-*/{model.int8.onnx,tokens.txt} "$models/"
   cp -c "$cache/models/notes.gguf" "$models/notes.gguf"

@@ -2,8 +2,13 @@ import AppKit
 
 // An open book drawn from two facing groups of sound levels, over an evening sky set in pixels.
 // `emblem` in app/sky.blood draws the same picture for the sidebar.
-let folder=URL(fileURLWithPath:"build/Studio.iconset")
-try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+//
+// It is written twice. Studio.icon fills its whole square, and macOS 26 and later cut the shape.
+// Studio.iconset has the shape and margin drawn in, for earlier systems. A later system would
+// set that one on a gray plate.
+let iconset=URL(fileURLWithPath:"build/Studio.iconset"),icon=URL(fileURLWithPath:"build/Studio.icon")
+let assets=icon.appendingPathComponent("Assets")
+for folder in [iconset,assets] { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
 let cells=52,sky=[0x15132E,0x2B2A78,0x5B3CC0,0xA948CC,0xF07FC6,0xFFC08A],page=0xFFF6EA
 /// The four levels of a page, from the spine out: how tall each is and how far it lifts.
 let levels:[(tall:Int,lift:Int)]=[(20,0),(27,3),(25,5),(22,6)]
@@ -27,27 +32,43 @@ func shade(_ x:Int,_ y:Int)->Int {
     return sky[Int(min(max(at,0),5))]
 }
 
-for size in [16,32,128,256,512] {
-    for scale in [1,2] {
-        let pixels=size*scale
-        let rep=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixels,pixelsHigh:pixels,
-            bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
-            bytesPerRow:0,bitsPerPixel:0)!
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current=NSGraphicsContext(bitmapImageRep:rep)!
-        NSGraphicsContext.current!.cgContext.scaleBy(x:CGFloat(pixels)/1024,y:CGFloat(pixels)/1024)
-        NSBezierPath(roundedRect:NSRect(x:100,y:100,width:824,height:824),xRadius:188,yRadius:188).addClip()
-        let cell=824/CGFloat(cells)
-        for y in 0..<cells {
-            for x in 0..<cells {
-                color(shade(x,y)).setFill()
-                // A little overlap, so no seams show between cells.
-                NSRect(x:100+CGFloat(x)*cell,y:924-CGFloat(y+1)*cell,width:cell+1,height:cell+1).fill()
-            }
+/// The picture on a canvas 1024 units wide, `inset` from each edge, as a PNG `pixels` wide.
+func picture(_ pixels:Int,inset:CGFloat,radius:CGFloat)->Data {
+    let rep=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixels,pixelsHigh:pixels,
+        bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+        bytesPerRow:0,bitsPerPixel:0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current=NSGraphicsContext(bitmapImageRep:rep)!
+    NSGraphicsContext.current!.cgContext.scaleBy(x:CGFloat(pixels)/1024,y:CGFloat(pixels)/1024)
+    let side=1024-2*inset,cell=side/CGFloat(cells)
+    NSBezierPath(roundedRect:NSRect(x:inset,y:inset,width:side,height:side),xRadius:radius,yRadius:radius).addClip()
+    for y in 0..<cells {
+        for x in 0..<cells {
+            color(shade(x,y)).setFill()
+            // A little overlap, so no seams show between cells.
+            NSRect(x:inset+CGFloat(x)*cell,y:1024-inset-CGFloat(y+1)*cell,width:cell+1,height:cell+1).fill()
         }
-        NSGraphicsContext.restoreGraphicsState()
-        let suffix=scale==1 ? "":"@2x"
-        let name="icon_\(size)x\(size)\(suffix).png"
-        try rep.representation(using:.png,properties:[:])!.write(to:folder.appendingPathComponent(name))
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    return rep.representation(using:.png,properties:[:])!
+}
+
+for size in [16,32,128,256,512] {
+    for (scale,suffix) in [(1,""),(2,"@2x")] {
+        try picture(size*scale,inset:100,radius:188)
+            .write(to:iconset.appendingPathComponent("icon_\(size)x\(size)\(suffix).png"))
     }
 }
+try picture(1024,inset:0,radius:0).write(to:assets.appendingPathComponent("Picture.png"))
+try Data("""
+{
+  "fill": {"solid": "srgb:0.08235,0.07451,0.18039,1.00000"},
+  "groups": [{
+    "layers": [{"image-name": "Picture.png", "name": "Picture", "glass": false}],
+    "shadow": {"kind": "none", "opacity": 0.5},
+    "specular": false,
+    "translucency": {"enabled": false, "value": 0.5}
+  }],
+  "supported-platforms": {"squares": ["macOS"]}
+}
+""".utf8).write(to:icon.appendingPathComponent("icon.json"))
