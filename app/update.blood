@@ -26,6 +26,10 @@ fn State.save(mut s: State) needs { Native } {
     s.ask(.Save, "do", ",\"key\":${quoted(s.key)},\"action\":\"save\",\"rev\":${s.ep.rev},\"day\":${quoted(day)},\"title\":${quoted(s.title)},\"speaker\":${quoted(s.speaker)},\"series\":${quoted(s.series)},\"passage\":${quoted(s.passage)},\"description\":${quoted(s.notes.text)}")
 }
 
+priv fn focus_cancel(mut c: ui.Cmds<Msg>) {
+    c.focus(ui.key("window").child("question").child("place").child("card").child("answer").child("keep"))
+}
+
 /// Does `todo` now, or as soon as the notes on screen are saved.
 priv fn State.after_save(mut s: State, todo: Todo) needs { Native } {
     s.next = todo
@@ -199,7 +203,7 @@ fn State.update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { Native, 
         .OpenKey(key) => s.show(key)
         .AskDelete(key) => {
             s.doomed = move key
-            c.focus(ui.key("window").child("deleting").child("place").child("card").child("answer").child("keep"))
+            focus_cancel(mut c)
         }
         .KeepRecording => s.doomed = ""
         .Delete => {
@@ -304,11 +308,16 @@ fn State.update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { Native, 
         .SetHost(h) => s.host = h
         .Publish => {
             if !s.ready_to_publish() { return }
-            if s.host is .Castos { s.after_save(.Publish); return }
+            if s.host is .Castos { s.sending = true; focus_cancel(mut c); return }
             s.save()
             let folder = choose_path(ui.desktop.OpenFileOptions { prompt: .Some("Export here"), can_choose_files: false, can_choose_directories: true })
             if folder.len > 0 { s.ask(.Export, "export", ",\"key\":${quoted(s.key)},\"folder\":${quoted(folder)}") }
         }
+        .Send => {
+            let agreed = std.mem.replace(mut s.sending, false)
+            if agreed && s.ready_to_publish() { s.after_save(.Publish) }
+        }
+        .KeepDraft => s.sending = false
         .Verify => s.do_action("verify")
         .Reveal => ui.desktop.reveal_file(s.ep.exported) catch { _ => s.say("That folder has moved since it was exported.", true) }
         .OpenLink => ui.desktop.open_url(s.ep.link) catch { _ => s.say("The link could not be opened.", true) }

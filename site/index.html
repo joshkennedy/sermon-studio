@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sermon Studio: turn Sunday’s sermon into a podcast</title>
+<meta name="description" content="Turn a service recording or YouTube link into a podcast episode. Trim the sermon, edit the notes and export an MP3 on your Mac.">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:title" content="Sermon Studio">
+<meta property="og:description" content="Turn Sunday’s sermon into a podcast. Free and open source, for Mac.">
+<meta property="og:image" content="https://getsermonstudio.app/images/share.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sunday’s sermon, ready for your podcast. Sermon Studio’s recording library with a pixel sunrise.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://getsermonstudio.app/images/share.png?v=2">
+<link rel="icon" href="images/icon.png">
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
+<script>document.documentElement.className = "live"</script>
+</head>
+<body>
+<a class="skip" href="#install">Skip to install</a>
+
+<header class="bar">
+  <a class="brand" href="#top"><span class="icon" aria-hidden="true"></span>Sermon Studio</a>
+  <nav aria-label="Main">
+    <a href="https://github.com/joshkennedy/sermon-studio/blob/main/docs/guide.md">Guide</a>
+    <a href="https://github.com/joshkennedy/sermon-studio">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <h1>Sunday’s sermon,<br>ready for your podcast.</h1>
+    <p>Add a service recording or a YouTube link. Sermon Studio finds the sermon, levels the audio and drafts your notes.</p>
+    <a class="button" href="#install">Download for Mac</a>
+    <p class="aside">Free and open source. <span>Apple silicon · macOS 15 or later</span></p>
+  </section>
+
+  <div class="scene">
+    <canvas class="far" aria-hidden="true"></canvas>
+    <picture><source media="(max-width: 860px)" width="876" height="1428" srcset="images/home-first-light-phone.webp"><img class="window" fetchpriority="high" src="images/home-first-light.webp" width="2000" height="1313" alt="Sermon Studio: a place to drop Sunday’s recording, above a list of recent sermons."></picture>
+    <canvas class="ridge" aria-hidden="true"></canvas>
+    <ul class="parts" aria-hidden="true"><li>Songs</li><li>Sermon</li><li>Communion</li></ul>
+    <p class="hint" aria-hidden="true">Drag either handle to trim</p>
+    <div class="strip" role="group" aria-label="Try it: trim a service to the sermon">
+      <div class="handle" data-edge="start" role="slider" tabindex="0" aria-label="Where the sermon starts" aria-valuemin="0" aria-valuemax="4260" aria-valuenow="1686"><time>28:06</time></div>
+      <div class="handle" data-edge="end" role="slider" tabindex="0" aria-label="Where the sermon ends" aria-valuemin="0" aria-valuemax="4260" aria-valuenow="3832"><time>1:03:52</time></div>
+    </div>
+    <noscript><img class="still" src="images/trim-first-light.webp" width="2000" height="1313" alt="The Trim step, with the sermon in color and the rest of the service in gray."></noscript>
+  </div>
+
+  <section class="cut">
+    <h2>Keep just the sermon.</h2>
+    <div>
+      <p class="kept"><span aria-live="polite">Keep <b>35:46</b> of 1:11:00</span> <button type="button" hidden>Reset trim</button></p>
+      <p>Sermon Studio marks the start and end for you.<span class="drag"> Want to keep the opening prayer? Drag the left handle back.</span></p>
+    </div>
+  </section>
+
+  <section class="notes">
+    <div class="words">
+      <h2>Notes and transcript, side by side.</h2>
+      <p>Sermon Studio drafts a title and description on your Mac. Check names and Scripture references against the transcript without switching windows.</p>
+    </div>
+    <div class="window crop"><img loading="lazy" src="images/notes-first-light.webp" width="2000" height="1313" alt="The Notes step: title, date, speaker, series and scripture, with the draft beside the transcript."></div>
+    <div class="mini">
+      <div class="panel">
+        <h3>Title</h3>
+        <p class="field">Asleep in the Storm</p>
+        <h3>Notes</h3>
+        <p class="field on">What do you do when God seems quiet? In Mark 4, experienced fishermen meet a storm they can’t manage, and the one person who could help is asleep in the stern.</p>
+      </div>
+      <div class="panel">
+        <h3>Transcript</h3>
+        <p>And a great windstorm arose, and the waves were breaking into the boat. But he was in the stern, asleep on the cushion. Let me ask you something this morning. What do you do when God seems quiet? These men were fishermen.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="publish">
+    <div class="window crop"><img loading="lazy" src="images/publish-first-light.webp" width="2000" height="1313" alt="The Publish step: the finished episode with its cover, and a choice of Castos or files."></div>
+    <div class="mini">
+      <div class="panel episode">
+        <img src="images/cover.webp" width="88" height="88" loading="lazy" alt="">
+        <h3>Asleep in the Storm</h3>
+        <p>David Miller · 37:53</p>
+      </div>
+      <div class="panel">
+        <h3>Publish or export</h3>
+        <p class="choice on"><b>Castos</b> Publishes to your podcast</p>
+        <p class="choice"><b>Export files</b> Saves the MP3, notes and transcript</p>
+      </div>
+    </div>
+    <div class="words">
+      <h2>Publish to Castos or export your files.</h2>
+      <p>Set your intro, outro and cover art once. Sermon Studio adds them to each new episode.</p>
+      <p>Use another host? Export the MP3, notes, transcript and cover art in one folder.</p>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2>Install Sermon Studio</h2>
+    <p>Requires Apple silicon (M1 or newer) and macOS 15 or later.</p>
+    <a class="button" href="https://github.com/joshkennedy/sermon-studio/releases/latest/download/Sermon-Studio.zip">Download for Mac</a>
+    <p class="why">Apple hasn’t notarized this app. Only open it if you trust the source. <a href="https://support.apple.com/en-us/102445">Apple’s guide</a></p>
+    <ol class="steps">
+      <li><h3>Unzip the app</h3><p>Open the ZIP file and drag Sermon Studio into <b>Applications</b>.</p></li>
+      <li><h3>Open the app</h3><p>Double-click Sermon Studio. If your Mac can’t verify it, click <b>Done</b>. If it opens, skip to step 4.</p></li>
+      <li><h3>Allow it to open</h3><p>In <b>System Settings</b>, go to <b>Privacy &amp; Security</b>. Find Sermon Studio, click <b>Open Anyway</b> and confirm.</p></li>
+      <li><h3>Set up offline editing</h3><p>Click <b>Choose models</b>, then <b>Download</b>. This one-time download (1.4 GB) lets your Mac transcribe and write notes offline.</p></li>
+    </ol>
+    <details>
+      <summary>Install with Terminal instead</summary>
+      <p>Review the script before running it in <b>Terminal</b>. It checks the download and installs Sermon Studio in Applications. Then follow step 4.</p>
+      <div class="line">
+        <code>curl -fsSL https://getsermonstudio.app/install.sh | bash</code>
+        <button type="button" hidden>Copy</button>
+      </div>
+      <p><a href="install.sh">Read the install script</a></p>
+    </details>
+  </section>
+
+  <section class="yours" data-theme="vespers">
+    <div class="pick">
+      <span class="icon big" aria-hidden="true"></span>
+      <div>
+        <h2>Pick your sky.</h2>
+        <p>Preview a theme and pair it with an app icon.</p>
+      </div>
+      <div class="sets">
+        <fieldset class="skies"><legend>Theme <span></span></legend></fieldset>
+        <fieldset class="signs"><legend>Icon <span></span></legend></fieldset>
+      </div>
+    </div>
+    <div class="stage">
+      <canvas aria-hidden="true"></canvas>
+      <picture><source media="(max-width: 860px)" width="876" height="1428" srcset="images/home-vespers-phone.webp"><img class="window" loading="lazy" src="images/home-vespers.webp" width="2000" height="1313" alt="Sermon Studio in the Vespers theme."></picture>
+    </div>
+    <footer role="contentinfo">
+      <div>
+        <p>Made by <a href="https://joshkennedy.me/">Josh Kennedy</a></p>
+        <nav aria-label="More">
+          <a href="https://github.com/joshkennedy/sermon-studio/blob/main/docs/guide.md">Guide</a>
+          <a href="https://github.com/joshkennedy/sermon-studio">GitHub</a>
+          <a href="privacy/">Privacy</a>
+          <a href="terms/">Terms</a>
+        </nav>
+      </div>
+    </footer>
+  </section>
+</main>
+
+</body>
+</html>

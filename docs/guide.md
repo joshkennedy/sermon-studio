@@ -59,7 +59,7 @@ Listen once more, then choose:
 - **Castos** publishes to your podcast. Sermon Studio then checks that the episode really is there
 - **Export files** saves a folder with the MP3, the notes, the transcript and the cover. Upload those to any podcast host
 
-**Publish to Castos puts the episode online right away.** There is no second question.
+**Publishing puts the episode online right away.** Sermon Studio asks once more before it does, and shows which podcast it goes to.
 
 ## Set it up once
 

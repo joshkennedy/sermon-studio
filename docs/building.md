@@ -21,7 +21,7 @@ The build downloads the rest, including the [Blood](https://github.com/anomalyco
 
 **The development copy is different.** It runs on the system's Python and needs FFmpeg and MacWhisper, or FluidVoice, on your Mac. It writes notes with a signed-in Codex CLI, so **the transcript leaves your computer**. It also keeps its own library, away from the real one.
 
-None of these builds is notarized by Apple. Share the disk image, never the `build` folder, which can hold private recordings from testing.
+None of these builds is notarized by Apple. Run `./build-release.sh` to package the editor. Share only `Sermon-Studio.zip` and `Sermon-Studio.zip.sha256` from `build/release/`. The disk image contains the classic app, and the rest of `build/` can hold private recordings from testing.
 
 ## How it fits together
 

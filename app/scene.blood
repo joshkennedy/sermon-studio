@@ -31,6 +31,7 @@ fn Shoot.step(mut x: Shoot, mut s: State) -> bool needs { Native } {
             "deleting" => { s.step = .Notes; s.landing = false; s.doomed = s.key.clone() }
             "connect" => { s.screen = .Settings; s.castos = Castos {}; s.podcast = "12345"; s.cursor = .Some(.Podcast) }
             "publish" => s.step = .Publish
+            "sending" => { s.step = .Publish; s.sending = true }
             "working" => { s.ep.busy = true; s.ep.canStop = true; s.ep.stage = "Balancing audio levels" }
             _ => {}
         }

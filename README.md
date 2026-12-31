@@ -20,17 +20,13 @@ There is no account to make and nothing to pay.
 
 ## Get it
 
-There is no download yet, so for now you build it yourself. It takes a few minutes and three commands.
+**[Download Sermon Studio for Mac](https://github.com/joshkennedy/sermon-studio/releases/latest/download/Sermon-Studio.zip)** · Apple silicon (M1 or newer), macOS 15 or later.
 
-You need an Apple silicon Mac with macOS 15 or later, Xcode or its command line tools (`xcode-select --install`), and uv (`brew install uv`).
+1. Unzip the download and drag **Sermon Studio** into Applications.
+2. Open the app. Apple hasn’t notarized it. If macOS blocks it and you trust the source, follow the [first-open instructions](https://getsermonstudio.app/#install).
+3. Click **Choose models**, then **Download** (1.4 GB, once).
 
-```sh
-git clone https://github.com/joshkennedy/sermon-studio && cd sermon-studio
-./build-av.sh --small
-./build-app.sh "build/av-small/volume/Sermon Studio.app"
-```
-
-Then drag **Sermon Studio** from `build/editor` into Applications and open it. The first time, press **Choose models** and **Download** (1.4 GB, once).
+Prefer to [build from source](docs/building.md)? The packaged build runs transcription and note writing on your Mac.
 
 ## How it works
 
@@ -50,7 +46,7 @@ A first draft, with the transcript beside it so you can check. Add the speaker, 
 
 ![The Publish step, with the finished episode](docs/images/publish.png)
 
-One button for Castos. For everyone else, a folder with the MP3, notes, transcript and cover.
+Confirm the destination to publish to Castos, or export a folder with the MP3, notes, transcript and cover.
 
 ## Make it yours
 

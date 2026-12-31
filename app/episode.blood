@@ -31,7 +31,7 @@ fn episode_action(mut v: ui.View<Msg>, s: State, p: Palette) {
             if s.published() { button(mut v, "send", "Open episode", .Primary, p, .OpenLink) }
             else if s.ep.pending { button(mut v, "send", "Check the feed", .Primary, p, .Verify) }
             else {
-                let name = if s.host is .Castos { "Publish to Castos" } else if s.ep.exported.len > 0 { "Export again" } else { "Export files" }
+                let name = if s.host is .Castos { "Publish to Castos…" } else if s.ep.exported.len > 0 { "Export again" } else { "Export files" }
                 button(mut v, "send", name, .Primary, p, .Publish, "", s.ready_to_publish())
             }
         }

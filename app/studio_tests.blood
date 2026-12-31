@@ -164,6 +164,8 @@ priv fn hear_test(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Ms
         .AskDelete(key) => s.doomed = move key
         .OpenKey(key) => s.key = move key
         .KeepRecording => s.doomed = ""
+        .Send => s.host = .Files
+        .KeepDraft => s.sending = false
         _ => {}
     }
     c
@@ -172,7 +174,7 @@ priv fn hear_test(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Ms
 priv fn draw_test(s: State, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         shell(mut v, s, Art { bare: true }, s.look.palette())
-        if s.doomed.len > 0 { deleting(mut v, s, s.look.palette()) }
+        if s.doomed.len > 0 { deleting(mut v, s, s.look.palette()) } else if s.sending { sending(mut v, s, s.look.palette()) }
     }
 }
 
@@ -208,4 +210,21 @@ test "the trash shows on the row under the pointer, asks first and does not open
     assert s.doomed == "two"
     press_test(mut scene, mut host, mut s, 400.0, 700.0)
     assert s.doomed == ""
+}
+
+test "publishing waits for an answer, and only Publish says yes" {
+    // The scene draws again when something is pressed, so each answer gets a scene of its own.
+    for (agree, host) in [(false, Host.Castos), (true, Host.Files)] {
+        let s = State { greeted: true, look: .PlainLight, title: "Peace", host: .Castos, sending: true }
+        let scene = ui.Scene.open<Msg>(4096, 1280.0, 840.0)
+        let shell = ui.FakeShell {}
+        scene.prefer(.Instant)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_test)
+        let answer = ui.key("window").child("question").child("place").child("card").child("answer")
+        let .Some(at) = scene.slab.shown.find(answer.child(if agree { "do" } else { "keep" })) else { assert false; return }
+        let r = scene.slab.shown.presented[at]
+        press_test(mut scene, mut shell, mut s, r.x + 15.0, r.y + 15.0)
+        assert s.host == host
+        assert s.sending == agree
+    }
 }

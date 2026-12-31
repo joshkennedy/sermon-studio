@@ -87,6 +87,7 @@ Times use tabular figures so they do not shift while they change.
 - A list that continues below its edge fades out there. It never ends on half a line.
 - A value and the small steps that change it share one field, such as the date and its weeks.
 - A recording is deleted from its row, where the trash takes the place of the date under the pointer, or from the bar above it. The app asks first, says what stays online, and moves the files to the Trash. Cancel has the focus.
+- Publishing asks once too, and names the podcast. Export does not ask, since nothing leaves the computer.
 - Depth comes from hairlines. Only something that floats, such as a notice or a question, has a shadow.
 
 ## Icons

@@ -95,9 +95,9 @@ fn window(mut v: ui.View<Msg>, s: State, art: Art) {
     let back = v.style(ui.Style { bg: .Some(p.outer) })
     v.stack("window", ui.Box { style: back, w: .Fill, h: .Fill }) { mut v =>
         shell(mut v, s, art, p)
-        if s.doomed.len > 0 { deleting(mut v, s, p) }
+        if s.doomed.len > 0 { deleting(mut v, s, p) } else if s.sending { sending(mut v, s, p) }
         if s.notice.len > 0 { toast(mut v, s, p) }
-        if s.doomed.len > 0 { return }
+        if s.asking() { return }
         v.key(.Char { ch: 111 }, ui.Mods { cmd: true }, .Choose)
         v.key(.Char { ch: 44 }, ui.Mods { cmd: true }, .Go(.Settings))
         v.key(.Char { ch: 102 }, ui.Mods { cmd: true }, .Type(.Search))

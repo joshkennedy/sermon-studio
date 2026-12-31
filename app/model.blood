@@ -137,6 +137,8 @@ struct State {
     offering: Option<Input> = .None
     /// The recording someone asked to delete, until they confirm or cancel.
     doomed: str = ""
+    /// Whether the app is asking if the episode should go online.
+    sending: bool = false
     notes: Area = Area {}
     unsaved: bool = false
     host: Host = .Files
@@ -219,7 +221,7 @@ enum Msg {
     Build, Retry, Rewrite, KeepNotes, Stop, Quit, Sized { w: f32, h: f32 }
     AskDelete(str), Delete, KeepRecording
     PickEarlier { into: Input, value: str }, ShiftDay(i64), Edit { field: Field, act: AreaAct }
-    Save, SetHost(Host), Publish, Verify, Reveal, OpenLink, CopyLink
+    Save, SetHost(Host), Publish, Send, KeepDraft, Verify, Reveal, OpenLink, CopyLink
     Scroll(f32), Continue
     PickMedia(Kind), DropMedia(Kind), UseMedia(Kind)
     SetLength(u64), SetScripture(u64), ResetGuidance
@@ -359,6 +361,9 @@ fn State.edited(s: State) -> bool {
 
 fn State.built(s: State) -> bool { s.ep.sha.len > 0 }
 fn State.published(s: State) -> bool { s.ep.link.len > 0 }
+
+/// Whether a question covers the window.
+fn State.asking(s: State) -> bool { s.doomed.len > 0 || s.sending }
 
 fn State.ready_to_publish(s: State) -> bool {
     s.built() && !s.edited() && s.title.trim().len > 0 && s.notes.text.trim().len > 0 && day_number(s.day) is .Some(_)

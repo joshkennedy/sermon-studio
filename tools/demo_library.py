@@ -59,12 +59,12 @@ RECORDINGS = [
 ]
 # Invented people and series. The newest recording has none yet.
 DETAILS = {
-    "Asleep in the Storm": ("Miriam Okafor", "Questions on the Road", "Mark 4:35-41"),
-    "The Long Way Home": ("Miriam Okafor", "Questions on the Road", "Luke 15:11-24"),
+    "Asleep in the Storm": ("David Miller", "Questions on the Road", "Mark 4:35-41"),
+    "The Long Way Home": ("David Miller", "Questions on the Road", "Luke 15:11-24"),
     "Bread for the Journey": ("Daniel Reyes", "Questions on the Road", "1 Kings 19:1-8"),
-    "A Lamp in the Window": ("Miriam Okafor", "Waiting Well", "Matthew 25:1-13"),
+    "A Lamp in the Window": ("David Miller", "Waiting Well", "Matthew 25:1-13"),
     "The Field Next Door": ("Daniel Reyes", "Waiting Well", "Ruth 2"),
-    "Enough for Today": ("Ana Lindqvist", "Waiting Well", "Exodus 16"),
+    "Enough for Today": ("Thomas Bennett", "Waiting Well", "Exodus 16"),
 }
 
 

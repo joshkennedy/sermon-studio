@@ -29,7 +29,7 @@ fn page(mut v: ui.View<Msg>, key: str, name: str, about: str, s: State, art: Art
 
 /// Leads back to the recording someone came from.
 priv fn way_back(mut v: ui.View<Msg>, s: State, p: Palette) {
-    if s.doomed.len == 0 { v.key(.Escape, ui.Mods {}, .Back) }
+    if !s.asking() { v.key(.Escape, ui.Mods {}, .Back) }
     if !(s.from is .Episode) { return }
     let st = v.style(ui.Style { hover_bg: .Some(p.well), pressed_bg: .Some(p.well), radius: 6.0 })
     v.row("back", ui.Box { style: st, w: .Hug, h: .Fixed(26.0), align: .Center, gap: 2.0, pad: ui.Insets { right: 6.0 } }) { mut v =>

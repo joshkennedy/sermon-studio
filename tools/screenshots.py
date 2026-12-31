@@ -1,4 +1,4 @@
-"""Take the pictures in docs/images from an invented library.
+"""Take the pictures in docs/images and site/images from an invented library.
 
 Usage: ./build-app.sh && python3 tools/screenshots.py
 
@@ -22,6 +22,7 @@ import demo_library
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT/"build/editor/Sermon Studio.app/Contents/MacOS/Studio"
 OUT = ROOT/"docs/images"
+SITE = ROOT/"site/images"
 DUSK = (0x15132E, 0x2B2A78, 0x5B3CC0, 0xA948CC, 0xF07FC6, 0xFFC08A)
 DAWN = (0x4A1B3D, 0x8E2F4E, 0xD04E4C, 0xEE7A4A, 0xF8A862, 0xFFD596)
 WIDE = 1600
@@ -46,6 +47,15 @@ SCENES = {
     "theme-3": ("home", "ember", ""),
     "theme-4": ("home", "still-waters", ""),
 }
+THEMES = ("first-light", "olive-grove", "vespers", "ember", "still-waters")
+for look in THEMES:
+    SCENES[f"site/home-{look}"] = ("home", look, "")
+for step in ("trim", "notes", "publish"):
+    SCENES[f"site/{step}-first-light"] = SCENES[step]
+
+# The part of a screen a phone can show at a size worth reading, in points of a 1280 point window.
+PHONE = (258, 26, 696, 740)
+
 
 
 def color(value):
@@ -95,7 +105,7 @@ def shoot(master, name):
     scene, theme, recording = SCENES[name]
     # Only one copy of the app can have a library open.
     home = master/name
-    home.mkdir()
+    home.mkdir(parents=True)
     subprocess.run(["/bin/cp", "-cR", str(master/"Library"), str(home)], check=True)
     path = home/"shot.png"
     env = dict(os.environ, HOME=str(home), STUDIO_SHOT=str(path), STUDIO_SCENE=scene, STUDIO_THEME=theme, STUDIO_KEY=recording)
@@ -111,7 +121,7 @@ def main():
         for library in (home/"Library/Application Support").iterdir():
             for folder in (library/"Podcast Media", *(library/"Drafts").iterdir()):
                 sky(DAWN, 1400, 1400, 28, sun=True).save(folder/"cover.jpg", quality=90)
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor(8) as pool:
             shots = dict(zip(SCENES, pool.map(lambda name: shoot(home, name), SCENES)))
     for name in ("trim", "notes", "publish", "bumpers", "note-style", "settings"):
         rounded(fit(shots[name], WIDE), 16).save(OUT/f"{name}.png", optimize=True)
@@ -123,6 +133,15 @@ def main():
     hero.paste(shade.filter(ImageFilter.GaussianBlur(28)), (0, 0), shade.filter(ImageFilter.GaussianBlur(28)))
     hero.paste(window, (120, 120), window)
     rounded(hero, 24).save(OUT/"hero.png", optimize=True)
+
+    SITE.mkdir(parents=True, exist_ok=True)
+    for name, shot in shots.items():
+        if name.startswith("site/"):
+            fit(shot, 2000).save(SITE/f"{name[5:]}.webp", quality=82, method=6)
+            if SCENES[name][0] == "home":
+                shot.crop([round(v*shot.width/1280) for v in PHONE]).save(SITE/f"{name[5:]}-phone.webp", quality=84, method=6)
+
+    sky(DAWN, 1400, 1400, 28, sun=True).resize((264, 264), Image.LANCZOS).save(SITE/"cover.webp", quality=90, method=6)
 
     half = (WIDE-24)//2
     tiles = [rounded(fit(shots[f"theme-{i}"], half), 12) for i in range(1, 5)]
